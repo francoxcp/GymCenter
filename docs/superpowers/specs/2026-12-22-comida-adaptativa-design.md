@@ -51,21 +51,23 @@ Por comida ≤ 0,5 g/kg ref y ≤ 6 porciones de proteína (≈ 42 g).
 ### Topes por comida (porciones de intercambio)
 | | Desayuno | Merienda | Almuerzo / Cena |
 |---|---|---|---|
-| Harinas | 3 | 2½ | 4 |
+| Harinas | 2 | 1½ | 3 |
 | Proteína | 5 | 4 | 6 |
 | Grasa | 2 | 1 | 2 |
 Tabla para días ≤ 2 400 kcal. Días de 2 400–3 200 kcal: +1 harina y +1 proteína en desayuno y
-comidas principales, +½ en meriendas; > 3 200 kcal: +2 / +1. Así una persona grande que sube
+comidas principales (harinas solo +½), +½ proteína en meriendas; > 3 200 kcal: +1 harina / +1 proteína. Así una persona grande que sube
 (≈ 3 500 kcal) recibe platos más grandes pero acotados, y se le sugiere pasar a 5 comidas.
 Los números finos se ajustan en la implementación hasta cumplir los invariantes de "Pruebas".
+**Harina reducida a pedido del dueño** (6 tortiricas era demasiado): las calorías que no caben en
+harinas se cubren primero con proteína (hasta su tope), fruta, lácteo y grasas buenas (maní, aguacate).
 Lo que no cabe se mueve, en este orden: a la merienda que tenga lugar; si no hay, se agrega
 fruta (máx. 3/día) y lácteo/maní en meriendas; si aún sobra, el plan sugiere pasar a 5 comidas
-(texto, sin forzarlo) y el día queda corto a lo sumo un 5 % (se informa en el pie).
+(texto, sin forzarlo) y el día queda corto a lo sumo un 8 % (se informa en el pie).
 
 ### Topes por alimento (por plato)
-arroz/pinto 1½ taza · frijoles 1 taza · pasta 1½ taza · legumbres 1½ taza · tortilla 3 ·
-tortiricas 6 · galletas 2 paquetitos · pan 3 rebanadas · tortilla de harina 2 · plátano 1 ·
-papa 300 g · camote 250 g · yuca 200 g · avena 8 cdas · granola 50 g · huevos 3 · queso 90 g ·
+arroz/pinto 1 taza · frijoles ¾ taza · pasta 1 taza · legumbres 1 taza · tortilla 2 ·
+tortiricas 4 · galletas 1½ paquetito · pan 2 rebanadas · tortilla de harina 1½ · plátano ½ ·
+papa 200 g · camote 180 g · yuca 150 g · avena 6 cdas · granola 40 g · huevos 3 · queso 90 g ·
 carnes/pescado 200 g · atún 1½ lata · jamón 4 rebanadas · aguacate 3 cdas · aceite 2 cdtas · maní 2 cdas.
 Una receta que no puede llevar el plato sin pasarse se oculta si quedan ≥ 3 opciones en esa comida;
 si no, se muestra con el exceso como acompañamiento del mismo grupo ("+ 1 fruta", "+ ½ taza de arroz").
@@ -107,7 +109,7 @@ empieza en 0 y se recalcula a los 14 días. Si luego se quiere sincronizar, ser�
 - C — Rediseño del recetario por plantillas de plato: más trabajo sin resolver el ajuste; descartado.
 
 ## Pruebas (invariantes en los 72 perfiles × 3 tipos de día)
-Ningún plato supera topes por comida y por alimento; kcal del día dentro de ±5 % del objetivo
+Ningún plato supera topes por comida y por alimento; kcal del día dentro de −8 %/+5 % del objetivo
 (o informado); cada comida conserva ≥ 3 opciones con cualquier exclusión; proteína dentro de
 1,4–2,2 g/kg ref. Unitarias: ritmo por IMC, peso de referencia, regresión, reglas de ajuste
 (límites, cadencia, reinicio, pisos, menores), tipo de día (pierna/entreno/descanso/sin datos).

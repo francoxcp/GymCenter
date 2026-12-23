@@ -1737,6 +1737,11 @@ class _TodayWorkoutScreenState extends State<TodayWorkoutScreen>
           padding: EdgeInsets.only(
             bottom: MediaQuery.of(ctx).viewInsets.bottom,
           ),
+          // Toda la hoja cuenta como "dentro" del campo de peso: tocar +/−
+          // de las reps o lbs/kg no cierra el teclado. Si se cerrara en el
+          // mismo toque, la hoja bajaría de golpe y el toque caería en otro
+          // botón.
+          child: TextFieldTapRegion(
           child: Container(
             decoration: BoxDecoration(
               color: AppColors.surface,
@@ -1988,6 +1993,7 @@ class _TodayWorkoutScreenState extends State<TodayWorkoutScreen>
                 const SizedBox(height: 24),
               ],
             ),
+          ),
           ),
         );
       },

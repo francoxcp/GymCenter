@@ -43,7 +43,7 @@ void main() {
   testWidgets('con perfil: kcal y proteína, comidas, precios y aviso',
       (tester) async {
     await _pump(tester, _p());
-    expect(find.text('2 500'), findsOneWidget);
+    expect(find.text('2 400'), findsOneWidget);
     expect(find.text('140 g'), findsOneWidget);
     expect(find.text('COMIDA · SUBIR MASA'), findsOneWidget);
     for (final l in ['Desayuno', 'Almuerzo', 'Merienda', 'Cena']) {

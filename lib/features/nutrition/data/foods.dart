@@ -58,6 +58,9 @@ class Food {
     required this.priceCrcPerKg,
     this.tags = const {},
   });
+
+  /// Lo máximo de este alimento en un plato (null: sin tope).
+  double? get maxGrams => kMaxGrams[id];
 }
 
 const _h = FoodGroup.harina;
@@ -203,3 +206,40 @@ const _foods = <Food>[
 
 /// Alimentos por id.
 final Map<String, Food> kFoods = {for (final f in _foods) f.id: f};
+
+/// Topes por plato (gramos listos para comer) para que cada comida sea
+/// realista: 1 taza de arroz, 4 tortiricas, 3 huevos, 3 cdas de aguacate…
+/// Lo que pase del tope se sirve como acompañamiento del mismo grupo.
+const kMaxGrams = <String, double>{
+  'gallo_pinto': 160, // 1 taza
+  'arroz': 160, // 1 taza
+  'frijoles': 127.5, // ¾ taza
+  'pasta': 140, // 1 taza
+  'lentejas': 200, // 1 taza
+  'garbanzos': 165, // 1 taza
+  'tortilla': 60, // 2
+  'tortirica': 48, // 4
+  'galletas': 39, // 1½ paquetito
+  'pan': 56, // 2 rebanadas
+  'tortilla_harina': 67.5, // 1½
+  'platano': 100, // ½
+  'papa': 200,
+  'camote': 180,
+  'yuca': 150,
+  'tostitos': 40,
+  'avena': 60, // 6 cucharadas
+  'granola': 40,
+  'huevo': 150, // 3
+  'queso': 90,
+  'pollo': 200,
+  'res': 200,
+  'molida': 200,
+  'cerdo': 200,
+  'pescado': 200,
+  'atun': 180, // 1½ lata
+  'jamon': 80, // 4 rebanadas
+  'yogur': 240, // 1 taza
+  'aceite': 10, // 2 cucharaditas
+  'aguacate': 45, // 3 cucharadas
+  'mani': 20, // 2 cucharadas
+};

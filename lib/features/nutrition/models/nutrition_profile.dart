@@ -44,6 +44,9 @@ class NutritionProfile {
   final int mealsPerDay;
   final Set<String> avoid;
 
+  /// Ajuste por progreso (kcal/día) que decide `nextAdjust`; 0 sin ajuste.
+  final int kcalAdjust;
+
   const NutritionProfile({
     required this.weightKg,
     required this.heightCm,
@@ -54,6 +57,7 @@ class NutritionProfile {
     required this.trainingDays,
     required this.mealsPerDay,
     this.avoid = const {},
+    this.kcalAdjust = 0,
   });
 
   bool get isMinor => age < 18;
@@ -62,6 +66,7 @@ class NutritionProfile {
     NutritionGoal? goal,
     double? weightKg,
     Set<String>? avoid,
+    int? kcalAdjust,
   }) =>
       NutritionProfile(
         weightKg: weightKg ?? this.weightKg,
@@ -73,6 +78,7 @@ class NutritionProfile {
         trainingDays: trainingDays,
         mealsPerDay: mealsPerDay,
         avoid: avoid ?? this.avoid,
+        kcalAdjust: kcalAdjust ?? this.kcalAdjust,
       );
 }
 

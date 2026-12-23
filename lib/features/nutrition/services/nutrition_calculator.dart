@@ -42,6 +42,22 @@ const _shares = {
 ///
 /// Gasto en reposo: Mifflin-St Jeor. Proteína: ISSN 2017 (1,4–2,0 g/kg para
 /// quien entrena; más en déficit). Menores de 18: sin déficit.
+/// Peso para calcular proteína y grasa mínima: con IMC > 27 se usa el peso
+/// a IMC 27 (las necesidades siguen a la masa magra, no al peso total).
+double referenceWeightKg(NutritionProfile p) {
+  final h = p.heightCm / 100;
+  return math.min(p.weightKg, 27 * h * h);
+}
+
+/// Ritmo semanal esperado (% del peso) por meta: definición 0,5–1 %/semana
+/// (Helms 2014), volumen lento para no sumar grasa de más.
+({double min, double max}) expectedWeeklyRatePct(NutritionGoal goal) =>
+    switch (goal) {
+      NutritionGoal.cut => (min: -1.0, max: -0.5),
+      NutritionGoal.maintain => (min: -0.25, max: 0.25),
+      NutritionGoal.gain => (min: 0.15, max: 0.35),
+    };
+
 DailyTargets computeTargets(NutritionProfile p) {
   final sexTerm = switch (p.sex) { 'male' => 5.0, 'female' => -161.0, _ => -78.0 };
   final bmr = 10 * p.weightKg + 6.25 * p.heightCm - 5 * p.age + sexTerm;
@@ -57,14 +73,19 @@ DailyTargets computeTargets(NutritionProfile p) {
   final goal = p.isMinor && p.goal == NutritionGoal.cut
       ? NutritionGoal.maintain
       : p.goal;
+  final h = p.heightCm / 100;
+  final bmi = p.weightKg / (h * h);
+  // Déficit menor cuanto más delgada la persona (protege el músculo);
+  // superávit moderado: más de ~5 % suma sobre todo grasa.
   final goalFactor = switch (goal) {
     NutritionGoal.maintain => 1.0,
-    NutritionGoal.gain => p.isMinor ? 1.05 : 1.10,
-    NutritionGoal.cut => 0.80,
+    NutritionGoal.gain => p.isMinor ? 1.05 : 1.06,
+    NutritionGoal.cut => bmi < 23 ? 0.88 : (bmi < 27 ? 0.84 : 0.80),
   };
+  final adjust = p.isMinor ? math.max(p.kcalAdjust, 0) : p.kcalAdjust;
 
   final floor = math.max(bmr * 1.1, p.sex == 'male' ? 1500.0 : 1200.0);
-  var kcal = ((bmr * factor * goalFactor) / 50).round() * 50;
+  var kcal = ((bmr * factor * goalFactor) / 50).round() * 50 + adjust;
   if (kcal < floor) kcal = (floor / 50).ceil() * 50;
 
   final perKg = switch (goal) {
@@ -72,8 +93,9 @@ DailyTargets computeTargets(NutritionProfile p) {
     NutritionGoal.gain => 1.8,
     NutritionGoal.cut => 2.0,
   };
-  final protein = math.min((perKg * p.weightKg).round(), 220);
-  final fat = math.max(kcal * 0.25 / 9, 0.6 * p.weightKg).round();
+  final ref = referenceWeightKg(p);
+  final protein = math.min((perKg * ref).round(), 220);
+  final fat = math.max(kcal * 0.25 / 9, 0.6 * ref).round();
   final carb = math.max(((kcal - protein * 4 - fat * 9) / 4).round(), 0);
 
   final slots = slotsFor(p.mealsPerDay);

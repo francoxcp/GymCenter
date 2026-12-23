@@ -246,7 +246,8 @@ class _LibrarySheetState extends State<_LibrarySheet> {
 
   /// Miniatura: el GIF en pequeño o una marca de "video".
   Widget _thumb(LibraryExercise e) {
-    final image = isImageMediaUrl(e.mediaUrl!);
+    final thumb = mediaThumbnailUrl(e.mediaUrl!);
+    final image = thumb != null;
     return Semantics(
       button: true,
       label: 'Ver técnica de ${e.name}',
@@ -262,7 +263,7 @@ class _LibrarySheetState extends State<_LibrarySheet> {
           ),
           clipBehavior: Clip.antiAlias,
           child: image
-              ? Image.network(e.mediaUrl!,
+              ? Image.network(thumb,
                   fit: BoxFit.cover,
                   errorBuilder: (_, __, ___) => Icon(Icons.play_arrow,
                       color: AppColors.primaryText))
@@ -721,7 +722,8 @@ class _VideoPickerSheetState extends State<_VideoPickerSheet> {
         itemCount: items.length,
         itemBuilder: (_, i) {
           final e = items[i];
-          final image = isImageMediaUrl(e.mediaUrl!);
+          final thumb = mediaThumbnailUrl(e.mediaUrl!);
+          final image = thumb != null;
           return ListTile(
             minVerticalPadding: 8,
             leading: Container(
@@ -733,7 +735,7 @@ class _VideoPickerSheetState extends State<_VideoPickerSheet> {
               ),
               clipBehavior: Clip.antiAlias,
               child: image
-                  ? Image.network(e.mediaUrl!,
+                  ? Image.network(thumb,
                       fit: BoxFit.cover,
                       errorBuilder: (_, __, ___) => Icon(Icons.play_arrow,
                           color: AppColors.primaryText))

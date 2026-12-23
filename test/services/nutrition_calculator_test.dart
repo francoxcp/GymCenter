@@ -202,6 +202,19 @@ void main() {
       expect(computeTargets(low.copyWith(kcalAdjust: -300)).kcal, 1450);
     });
 
+    test('adjustFloor: cuánto se puede bajar antes del piso', () {
+      final low = p(
+          weight: 60,
+          height: 160,
+          sex: 'female',
+          goal: NutritionGoal.cut,
+          days: 0,
+          meals: 3);
+      expect(adjustFloor(low), 0); // ya está en el piso
+      final big = p(weight: 90, height: 180, goal: NutritionGoal.maintain);
+      expect(adjustFloor(big), lessThan(-300));
+    });
+
     test('menor nunca recibe ajuste negativo', () {
       final minor = p(age: 16, goal: NutritionGoal.cut);
       expect(computeTargets(minor.copyWith(kcalAdjust: -200)).kcal,

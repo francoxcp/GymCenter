@@ -132,7 +132,11 @@ class _NutritionScreenState extends State<NutritionScreen> {
       auth.updateUser(user);
       if (local['_pending'] == true) unawaited(auth.syncPendingNutrition());
     }
-    if (measures.measurements.isEmpty) await measures.loadMeasurements();
+    // La lista puede venir de otra cuenta usada antes en este teléfono
+    if (measures.measurements.isEmpty ||
+        measures.measurements.any((m) => m.userId != user!.id)) {
+      await measures.loadMeasurements();
+    }
     final days = await loadTrainingDays(user.id);
     final choices = await MealChoiceStore.today(user.id);
     final now = DateTime.now();
@@ -141,15 +145,27 @@ class _NutritionScreenState extends State<NutritionScreen> {
     // Ajuste por progreso con los pesos registrados en Progreso
     final rate = weeklyRatePct([
       for (final m in measures.measurements)
-        if (m.weight != null) (date: m.date, kg: m.weight!),
+        if (m.weight != null && m.userId == user.id)
+          (date: m.date, kg: m.weight!),
     ], now);
     final current = AdjustState.fromPrefs(local);
+    final latest = measures.measurements
+        .where((m) => m.weight != null && m.userId == user!.id)
+        .firstOrNull;
+    final profile = nutritionProfileFor(user,
+        latestWeight: effectiveWeight(
+            measuredKg: latest?.weight,
+            measuredAt: latest?.date,
+            local: local,
+            userKg: user.weightKg),
+        trainingDays: days);
     final next = nextAdjust(
       current: current,
       goal: goalFromLabel(user.goal),
       isMinor: (user.age ?? 99) < 18,
       rate: rate,
       now: now,
+      minAdjust: profile == null ? -300 : adjustFloor(profile),
     );
     var saved = local;
     if (next.state.kcal != current.kcal ||
@@ -191,7 +207,7 @@ class _NutritionScreenState extends State<NutritionScreen> {
     final measured = context
         .watch<BodyMeasurementProvider>()
         .measurements
-        .where((m) => m.weight != null)
+        .where((m) => m.weight != null && m.userId == user?.id)
         .firstOrNull;
     final weight = user == null
         ? null

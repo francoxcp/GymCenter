@@ -56,6 +56,14 @@ void main() {
       expect(weeklyRatePct(pts, now), closeTo(-0.6, .03));
     });
 
+    test('un primer registro mal cargado no anula el resto', () {
+      final pts = [
+        (date: now.subtract(const Duration(days: 22)), kg: 8.2),
+        ...trend(-0.6),
+      ];
+      expect(weeklyRatePct(pts, now), closeTo(-0.6, .03));
+    });
+
     test('ignora saltos de más de 5 % por semana', () {
       final pts = [
         ...trend(-0.6, days: 21),
@@ -137,9 +145,46 @@ void main() {
       expect(run(st(0, goal: 'cut'), -0.5, minor: true).delta, 100);
     });
 
-    test('primera vez (sin fecha) evalúa en cuanto hay datos', () {
+    test('primera vez con meta conocida evalúa en cuanto hay datos', () {
       const s = AdjustState(kcal: 0, at: null, goal: 'cut');
       expect(run(s, -0.1).delta, -100);
+    });
+
+    test('recién guardado el cuestionario (sin meta): espera 14 días', () {
+      final r = run(AdjustState.none, 0.1);
+      expect(r.delta, 0);
+      expect(r.state.at, now);
+      expect(r.state.goal, 'cut');
+    });
+
+    test('no acumula por debajo del piso de calorías', () {
+      // el plan ya está 100 kcal sobre el piso: solo se puede bajar 100
+      final r = nextAdjust(
+          current: st(0),
+          goal: NutritionGoal.cut,
+          isMinor: false,
+          rate: 0.1,
+          now: now,
+          minAdjust: -100);
+      expect(r.state.kcal, -100);
+      expect(r.delta, -100);
+      final again = nextAdjust(
+          current: st(-100),
+          goal: NutritionGoal.cut,
+          isMinor: false,
+          rate: 0.1,
+          now: now,
+          minAdjust: -100);
+      expect(again.delta, 0);
+      // un acumulado viejo bajo el piso se recorta antes de subir
+      final up = nextAdjust(
+          current: st(-300),
+          goal: NutritionGoal.cut,
+          isMinor: false,
+          rate: -1.5,
+          now: now,
+          minAdjust: 0);
+      expect(up.state.kcal, 150); // desde 0, desvío del ancho del rango
     });
   });
 

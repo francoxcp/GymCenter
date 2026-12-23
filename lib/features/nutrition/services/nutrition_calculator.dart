@@ -58,6 +58,14 @@ double referenceWeightKg(NutritionProfile p) {
       NutritionGoal.gain => (min: 0.15, max: 0.35),
     };
 
+/// Cuánto puede bajar el ajuste por progreso antes de chocar con el piso de
+/// calorías (≤ 0). Ej.: plan base 1 450 y piso 1 400 → −50.
+int adjustFloor(NutritionProfile p) {
+  final base = computeTargets(p.copyWith(kcalAdjust: 0)).kcal;
+  final atFloor = computeTargets(p.copyWith(kcalAdjust: -100000)).kcal;
+  return math.min(0, atFloor - base);
+}
+
 DailyTargets computeTargets(NutritionProfile p) {
   final sexTerm =
       switch (p.sex) { 'male' => 5.0, 'female' => -161.0, _ => -78.0 };

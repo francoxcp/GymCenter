@@ -41,8 +41,8 @@ const _cadence = Duration(days: 14);
 const _maxAdjust = 300;
 
 /// Ritmo de cambio del peso en % por semana (regresión lineal de los últimos
-/// 28 días). Usa el registro más reciente de cada día y descarta saltos de
-/// más de 5 % por semana (errores de carga). null sin datos suficientes:
+/// 28 días). Usa el registro más reciente de cada día y descarta los que se
+/// alejan más de 6 % de la mediana (errores de carga). null sin datos suficientes:
 /// menos de 2 registros o menos de 10 días entre el primero y el último.
 double? weeklyRatePct(List<({DateTime date, double kg})> points, DateTime now) {
   final from = now.subtract(_window);
@@ -56,17 +56,17 @@ double? weeklyRatePct(List<({DateTime date, double kg})> points, DateTime now) {
   final sorted = byDay.values.toList()
     ..sort((a, b) => a.date.compareTo(b.date));
 
-  final kept = <({DateTime date, double kg})>[];
-  for (final p in sorted) {
-    if (kept.isNotEmpty) {
-      final last = kept.last;
-      final days = p.date.difference(last.date).inHours / 24;
-      final weeks = math.max(days, 7) / 7;
-      final pct = ((p.kg - last.kg) / last.kg * 100).abs();
-      if (pct / weeks > 5) continue;
-    }
-    kept.add(p);
-  }
+  // Errores de carga: lejos de la mediana de la ventana (más de 6 %, más
+  // de lo que cambia el peso en 4 semanas a un ritmo sano).
+  if (sorted.isEmpty) return null;
+  final kgs = [for (final p in sorted) p.kg]..sort();
+  final median = kgs.length.isOdd
+      ? kgs[kgs.length ~/ 2]
+      : (kgs[kgs.length ~/ 2 - 1] + kgs[kgs.length ~/ 2]) / 2;
+  final kept = [
+    for (final p in sorted)
+      if ((p.kg - median).abs() / median <= 0.06) p,
+  ];
   if (kept.length < 2) return null;
   final t0 = kept.first.date;
   final xs = [for (final p in kept) p.date.difference(t0).inHours / 24];
@@ -93,8 +93,11 @@ double? weeklyRatePct(List<({DateTime date, double kg})> points, DateTime now) {
   required bool isMinor,
   required double? rate,
   required DateTime now,
+  int minAdjust = -_maxAdjust,
 }) {
-  if (current.goal != null && current.goal != goal.name) {
+  // Meta distinta o cuestionario recién guardado (sin meta): de 0 y se
+  // espera 14 días, para no corregir con pesos de la etapa anterior.
+  if (current.goal != goal.name) {
     return (
       state: AdjustState(kcal: 0, at: now, goal: goal.name),
       delta: 0,
@@ -102,6 +105,7 @@ double? weeklyRatePct(List<({DateTime date, double kg})> points, DateTime now) {
     );
   }
   final keep = AdjustState(kcal: current.kcal, at: current.at, goal: goal.name);
+  // minAdjust: cuánto se puede bajar antes del piso (≤ 0).
   if (rate == null) return (state: keep, delta: 0, rate: rate);
   if (current.at != null && now.difference(current.at!) < _cadence) {
     return (state: keep, delta: 0, rate: rate);
@@ -117,11 +121,13 @@ double? weeklyRatePct(List<({DateTime date, double kg})> points, DateTime now) {
   } else if (rate > range.max) {
     step = (rate - range.max) >= band ? -150 : -100;
   }
-  final lo = isMinor ? 0 : -_maxAdjust;
-  final kcal = (current.kcal + step).clamp(lo, _maxAdjust);
+  // Bajo el piso de calorías el ajuste no se aplica: no se acumula.
+  final lo = isMinor ? 0 : math.max(-_maxAdjust, math.min(0, minAdjust));
+  final from = current.kcal.clamp(lo, _maxAdjust);
+  final kcal = (from + step).clamp(lo, _maxAdjust);
   return (
     state: AdjustState(kcal: kcal, at: now, goal: goal.name),
-    delta: kcal - current.kcal,
+    delta: kcal - from,
     rate: rate,
   );
 }

@@ -155,6 +155,13 @@ class OfflineSyncQueue extends ChangeNotifier with WidgetsBindingObserver {
     var changed = false;
     try {
       final now = DateTime.now();
+      // Vencidas de cualquier cuenta: no quedan para siempre en el teléfono.
+      final expired =
+          _ops.where((o) => now.difference(o.createdAt) > _maxAge).toList();
+      if (expired.isNotEmpty) {
+        _ops.removeWhere(expired.contains);
+        changed = true;
+      }
       for (final op in List<PendingOp>.from(_ops)) {
         if (op.userId != uid) continue;
         if (now.difference(op.createdAt) > _maxAge) {
@@ -181,6 +188,19 @@ class OfflineSyncQueue extends ChangeNotifier with WidgetsBindingObserver {
         notifyListeners();
       }
     }
+  }
+
+  /// Borra del teléfono lo pendiente de [userId] (al cerrar sesión, después
+  /// de intentar subirlo): en un teléfono compartido no queda para otro.
+  Future<int> discardFor(String userId) async {
+    final before = _ops.length;
+    _ops.removeWhere((o) => o.userId == userId);
+    final removed = before - _ops.length;
+    if (removed > 0) {
+      await _save();
+      notifyListeners();
+    }
+    return removed;
   }
 
   // ── Internos ────────────────────────────────────────────────────────────

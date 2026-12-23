@@ -423,11 +423,15 @@ class AuthProvider extends ChangeNotifier {
       // (con la sesión aún activa para que RLS permita borrarla).
       await WebPushService().unsubscribe();
       ChatService.stopListening();
-      // Subir lo pendiente (p. ej. "Lo comí" sin conexión) antes de borrar
-      // los datos locales; sin red no bloquea el cierre de sesión.
-      await OfflineSyncQueue.instance
-          .flush()
-          .timeout(const Duration(seconds: 5), onTimeout: () {});
+      // Subir lo pendiente (cuestionario, "Lo comí", series sin conexión)
+      // antes de borrar los datos locales; sin red no bloquea el cierre.
+      final uid = _currentUser?.id;
+      await Future.wait([
+        syncPendingNutrition().then((_) {}, onError: (_) {}),
+        OfflineSyncQueue.instance.flush(),
+      ]).timeout(const Duration(seconds: 5), onTimeout: () => const []);
+      // Lo que no se pudo subir no queda en el teléfono para otra persona.
+      if (uid != null) await OfflineSyncQueue.instance.discardFor(uid);
       await SupabaseConfig.auth.signOut();
       await _clearSessionData();
     } catch (e) {
@@ -454,6 +458,10 @@ class AuthProvider extends ChangeNotifier {
                 // elecciones del formato anterior
                 k.startsWith('meal_logs_') ||
                 k.startsWith('meal_choice_') ||
+                // Cuestionario de alimentación (peso, meta, ajuste) y series
+                // del entreno en curso
+                k.startsWith('nutrition_profile_') ||
+                k.startsWith('workout_sets_') ||
                 k == 'last_progress_report_date',
           );
       for (final key in keys) {

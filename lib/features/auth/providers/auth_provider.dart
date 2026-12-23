@@ -423,6 +423,11 @@ class AuthProvider extends ChangeNotifier {
       // (con la sesión aún activa para que RLS permita borrarla).
       await WebPushService().unsubscribe();
       ChatService.stopListening();
+      // Subir lo pendiente (p. ej. "Lo comí" sin conexión) antes de borrar
+      // los datos locales; sin red no bloquea el cierre de sesión.
+      await OfflineSyncQueue.instance
+          .flush()
+          .timeout(const Duration(seconds: 5), onTimeout: () {});
       await SupabaseConfig.auth.signOut();
       await _clearSessionData();
     } catch (e) {
@@ -445,6 +450,10 @@ class AuthProvider extends ChangeNotifier {
       final keys = prefs.getKeys().where(
             (k) =>
                 k.startsWith('workout_timer_') ||
+                // Comidas registradas (incluye meal_logs_removed_) y las
+                // elecciones del formato anterior
+                k.startsWith('meal_logs_') ||
+                k.startsWith('meal_choice_') ||
                 k == 'last_progress_report_date',
           );
       for (final key in keys) {

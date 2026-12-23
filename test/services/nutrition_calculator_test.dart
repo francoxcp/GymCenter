@@ -31,17 +31,18 @@ void main() {
         goal: NutritionGoal.gain,
         days: 3,
         meals: 4));
-    expect(t.kcal, 2500);
+    // gasto 2262 × 1,06 (superávit moderado)
+    expect(t.kcal, 2400);
     expect(t.proteinG, 140);
-    expect(t.fatG, 69);
-    expect(t.carbG, 330);
+    expect(t.fatG, 67);
+    expect(t.carbG, 309);
     expect(t.meals.map((m) => m.slot), [
       MealSlot.breakfast,
       MealSlot.lunch,
       MealSlot.snackPm,
       MealSlot.dinner,
     ]);
-    expect(t.meals.map((m) => m.kcal), [625, 875, 250, 750]);
+    expect(t.meals.map((m) => m.kcal), [600, 840, 240, 720]);
     expect(t.meals.map((m) => m.proteinG).reduce((a, b) => a + b),
         closeTo(140, 2));
   });
@@ -92,11 +93,13 @@ void main() {
     expect(six, lessThanOrEqualTo(bmr * 1.9 + 50));
   });
 
-  test('pesos extremos: proteína ≤ 220 g y grasa ≥ 0,6 g/kg', () {
-    final heavy = computeTargets(
-        p(weight: 150, height: 190, goal: NutritionGoal.cut));
-    expect(heavy.proteinG, 220);
-    expect(heavy.fatG, greaterThanOrEqualTo(90));
+  test('pesos extremos: proteína por peso de referencia y grasa ≥ 0,6 g/kg ref',
+      () {
+    final heavy =
+        computeTargets(p(weight: 150, height: 190, goal: NutritionGoal.cut));
+    // referencia = 27 × 1,9² = 97,5 kg → 2,0 g/kg
+    expect(heavy.proteinG, 195);
+    expect(heavy.fatG, greaterThanOrEqualTo(58));
     final light = computeTargets(
         p(weight: 40, height: 150, sex: 'female', goal: NutritionGoal.cut));
     expect(light.kcal, greaterThanOrEqualTo(1200));
@@ -106,8 +109,12 @@ void main() {
 
   test('reparto 3/4/5 comidas', () {
     expect(slotsFor(3), [MealSlot.breakfast, MealSlot.lunch, MealSlot.dinner]);
-    expect(slotsFor(4),
-        [MealSlot.breakfast, MealSlot.lunch, MealSlot.snackPm, MealSlot.dinner]);
+    expect(slotsFor(4), [
+      MealSlot.breakfast,
+      MealSlot.lunch,
+      MealSlot.snackPm,
+      MealSlot.dinner
+    ]);
     expect(slotsFor(5), MealSlot.values);
     final t = computeTargets(p(meals: 5));
     final total = t.kcal;
@@ -119,8 +126,11 @@ void main() {
       (total * .25).round(),
     ]);
     final t3 = computeTargets(p(meals: 3));
-    expect(t3.meals.map((m) => m.kcal),
-        [(t3.kcal * .3).round(), (t3.kcal * .4).round(), (t3.kcal * .3).round()]);
+    expect(t3.meals.map((m) => m.kcal), [
+      (t3.kcal * .3).round(),
+      (t3.kcal * .4).round(),
+      (t3.kcal * .3).round()
+    ]);
   });
 
   test('goalFromLabel / goalToLabel conservan Mejorar salud', () {
@@ -141,5 +151,83 @@ void main() {
     }
     expect(ActivityLevel.fromDb(null), isNull);
     expect(ActivityLevel.fromDb('x'), isNull);
+  });
+
+  group('ritmo por meta', () {
+    double tdee(NutritionProfile q) {
+      final bmr = 10 * q.weightKg + 6.25 * q.heightCm - 5 * q.age + 5;
+      return bmr * (1.2 + 0.035 * q.trainingDays);
+    }
+
+    int r50(double v) => (v / 50).round() * 50;
+
+    test('déficit según IMC: <23 −12 %, 23–27 −16 %, ≥27 −20 %', () {
+      for (final (w, f) in [(64.0, .88), (77.0, .84), (95.0, .80)]) {
+        final q = p(weight: w, height: 175, goal: NutritionGoal.cut, days: 6);
+        expect(computeTargets(q).kcal, r50(tdee(q) * f), reason: 'peso $w');
+      }
+    });
+
+    test('superávit +6 % (menores +5 %)', () {
+      final q = p(goal: NutritionGoal.gain);
+      expect(computeTargets(q).kcal, r50(tdee(q) * 1.06));
+      final minor = p(goal: NutritionGoal.gain, age: 16);
+      expect(computeTargets(minor).kcal, r50(tdee(minor) * 1.05));
+    });
+
+    test('referenceWeightKg topa en IMC 27', () {
+      expect(referenceWeightKg(p(weight: 70, height: 170)), 70);
+      expect(referenceWeightKg(p(weight: 100, height: 165)),
+          closeTo(27 * 1.65 * 1.65, .01));
+    });
+
+    test('proteína con peso de referencia (mujer 100 kg 165 cm bajar → 147 g)',
+        () {
+      final t = computeTargets(
+          p(weight: 100, height: 165, sex: 'female', goal: NutritionGoal.cut));
+      expect(t.proteinG, 147);
+    });
+
+    test('kcalAdjust se suma y respeta el piso', () {
+      final base = p(goal: NutritionGoal.maintain);
+      expect(computeTargets(base.copyWith(kcalAdjust: 100)).kcal,
+          computeTargets(base).kcal + 100);
+      final low = p(
+          weight: 60,
+          height: 160,
+          sex: 'female',
+          goal: NutritionGoal.cut,
+          days: 0,
+          meals: 3);
+      expect(computeTargets(low.copyWith(kcalAdjust: -300)).kcal, 1450);
+    });
+
+    test('adjustFloor: cuánto se puede bajar antes del piso', () {
+      final low = p(
+          weight: 60,
+          height: 160,
+          sex: 'female',
+          goal: NutritionGoal.cut,
+          days: 0,
+          meals: 3);
+      expect(adjustFloor(low), 0); // ya está en el piso
+      final big = p(weight: 90, height: 180, goal: NutritionGoal.maintain);
+      expect(adjustFloor(big), lessThan(-300));
+    });
+
+    test('menor nunca recibe ajuste negativo', () {
+      final minor = p(age: 16, goal: NutritionGoal.cut);
+      expect(computeTargets(minor.copyWith(kcalAdjust: -200)).kcal,
+          computeTargets(minor).kcal);
+      expect(computeTargets(minor.copyWith(kcalAdjust: 100)).kcal,
+          computeTargets(minor).kcal + 100);
+    });
+
+    test('ritmo semanal esperado por meta', () {
+      expect(expectedWeeklyRatePct(NutritionGoal.cut), (min: -1.0, max: -0.5));
+      expect(expectedWeeklyRatePct(NutritionGoal.maintain),
+          (min: -0.25, max: 0.25));
+      expect(expectedWeeklyRatePct(NutritionGoal.gain), (min: 0.15, max: 0.35));
+    });
   });
 }

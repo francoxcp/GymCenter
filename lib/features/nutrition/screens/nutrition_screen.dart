@@ -13,6 +13,7 @@ import '../services/meal_scaler.dart';
 import '../services/nutrition_calculator.dart';
 import '../services/nutrition_prefs.dart';
 import '../services/portions.dart';
+import '../services/progress_adjust.dart';
 import 'nutrition_setup_screen.dart';
 
 const kNutritionDisclaimer =
@@ -50,6 +51,50 @@ Future<int> loadTrainingDays(String userId) async {
   }
 }
 
+/// Tipo de día según la rutina de hoy. null si no hay horario semanal.
+DayType? dayTypeFrom({
+  required String? category,
+  required String? name,
+  required bool hasWorkoutToday,
+  required bool hasSchedule,
+}) {
+  if (!hasSchedule) return null;
+  if (!hasWorkoutToday) return DayType.rest;
+  String norm(String? v) => (v ?? '')
+      .toLowerCase()
+      .replaceAll('á', 'a')
+      .replaceAll('é', 'e')
+      .replaceAll('í', 'i')
+      .replaceAll('ó', 'o')
+      .replaceAll('ú', 'u');
+  final isLegs =
+      norm(category).contains('pierna') || norm(name).contains('pierna');
+  return isLegs ? DayType.legs : DayType.training;
+}
+
+/// Rutina asignada hoy (día ISO 1–7). Sin red o sin horario: null.
+Future<DayType?> loadTodayDayType(String userId, DateTime now) async {
+  try {
+    final rows = await SupabaseConfig.client
+        .from('user_workout_schedule')
+        .select('day_of_week, workouts(name, category)')
+        .eq('user_id', userId) as List;
+    final today = [
+      for (final r in rows)
+        if (r['day_of_week'] == now.weekday) r,
+    ];
+    final w = today.isEmpty ? null : today.first['workouts'] as Map?;
+    return dayTypeFrom(
+      category: w?['category'] as String?,
+      name: w?['name'] as String?,
+      hasWorkoutToday: today.isNotEmpty,
+      hasSchedule: rows.isNotEmpty,
+    );
+  } catch (_) {
+    return null;
+  }
+}
+
 /// /comida — carga los datos del socio y muestra su plan.
 class NutritionScreen extends StatefulWidget {
   const NutritionScreen({super.key});
@@ -64,6 +109,9 @@ class _NutritionScreenState extends State<NutritionScreen> {
   double? _planWeight;
   Map<MealSlot, String> _choices = const {};
   bool _loading = true;
+  DayType? _day;
+  int _kcalAdjust = 0;
+  double? _rate;
 
   @override
   void initState() {
@@ -84,14 +132,56 @@ class _NutritionScreenState extends State<NutritionScreen> {
       auth.updateUser(user);
       if (local['_pending'] == true) unawaited(auth.syncPendingNutrition());
     }
-    if (measures.measurements.isEmpty) await measures.loadMeasurements();
+    // La lista puede venir de otra cuenta usada antes en este teléfono
+    if (measures.measurements.isEmpty ||
+        measures.measurements.any((m) => m.userId != user!.id)) {
+      await measures.loadMeasurements();
+    }
     final days = await loadTrainingDays(user.id);
     final choices = await MealChoiceStore.today(user.id);
+    final now = DateTime.now();
+    final dayType = await loadTodayDayType(user.id, now);
+
+    // Ajuste por progreso con los pesos registrados en Progreso
+    final rate = weeklyRatePct([
+      for (final m in measures.measurements)
+        if (m.weight != null && m.userId == user.id)
+          (date: m.date, kg: m.weight!),
+    ], now);
+    final current = AdjustState.fromPrefs(local);
+    final latest = measures.measurements
+        .where((m) => m.weight != null && m.userId == user!.id)
+        .firstOrNull;
+    final profile = nutritionProfileFor(user,
+        latestWeight: effectiveWeight(
+            measuredKg: latest?.weight,
+            measuredAt: latest?.date,
+            local: local,
+            userKg: user.weightKg),
+        trainingDays: days);
+    final next = nextAdjust(
+      current: current,
+      goal: goalFromLabel(user.goal),
+      isMinor: (user.age ?? 99) < 18,
+      rate: rate,
+      now: now,
+      minAdjust: profile == null ? -300 : adjustFloor(profile),
+    );
+    var saved = local;
+    if (next.state.kcal != current.kcal ||
+        next.state.at != current.at ||
+        next.state.goal != current.goal) {
+      await NutritionPrefs.saveAdjust(user.id, next.state);
+      saved = await NutritionPrefs.load(user.id);
+    }
     if (!mounted) return;
     setState(() {
-      _local = local;
+      _local = saved;
       _trainingDays = days;
       _choices = choices;
+      _day = dayType;
+      _kcalAdjust = next.state.kcal;
+      _rate = rate;
       _loading = false;
     });
   }
@@ -102,7 +192,13 @@ class _NutritionScreenState extends State<NutritionScreen> {
     if (saved != true || !mounted) return;
     final uid = context.read<AuthProvider>().currentUser?.id;
     final local = uid == null ? null : await NutritionPrefs.load(uid);
-    if (mounted) setState(() => _local = local);
+    // Rehacer el cuestionario reinicia el ajuste por progreso
+    if (mounted) {
+      setState(() {
+        _local = local;
+        _kcalAdjust = AdjustState.fromPrefs(local).kcal;
+      });
+    }
   }
 
   @override
@@ -111,7 +207,7 @@ class _NutritionScreenState extends State<NutritionScreen> {
     final measured = context
         .watch<BodyMeasurementProvider>()
         .measurements
-        .where((m) => m.weight != null)
+        .where((m) => m.weight != null && m.userId == user?.id)
         .firstOrNull;
     final weight = user == null
         ? null
@@ -129,7 +225,11 @@ class _NutritionScreenState extends State<NutritionScreen> {
     }
     return NutritionPlanView(
       profile: nutritionProfileFor(user,
-          latestWeight: weight, trainingDays: _trainingDays),
+              latestWeight: weight, trainingDays: _trainingDays)
+          ?.copyWith(kcalAdjust: _kcalAdjust),
+      day: _day,
+      adjustKcal: _kcalAdjust,
+      weeklyRate: _rate,
       choices: _choices,
       now: DateTime.now(),
       onAdjust: _adjust,
@@ -151,9 +251,21 @@ class NutritionPlanView extends StatefulWidget {
     required this.now,
     required this.onChoose,
     required this.onAdjust,
+    this.day,
+    this.adjustKcal = 0,
+    this.weeklyRate,
   });
 
   final NutritionProfile? profile;
+
+  /// Tipo de día según la rutina de hoy (null: plan base, sin chip).
+  final DayType? day;
+
+  /// Ajuste por progreso ya aplicado al perfil (kcal/día).
+  final int adjustKcal;
+
+  /// Ritmo de cambio del peso (% por semana); null sin datos suficientes.
+  final double? weeklyRate;
   final Map<MealSlot, String> choices;
   final DateTime now;
   final void Function(MealSlot slot, String? optionId) onChoose;
@@ -228,8 +340,12 @@ class _NutritionPlanViewState extends State<NutritionPlanView> {
 
   Widget _plan(NutritionProfile p) {
     final t = computeTargets(p);
+    final dayType = widget.day;
     // Cada comida con sus porciones (sistema de intercambio)
-    final day = dayPortions(p);
+    final day = dayPortions(p, day: dayType);
+    final dayKcal = t.kcal + (dayType?.kcalDelta ?? 0);
+    final dayProtein = t.proteinG +
+        ((dayType?.proteina ?? 0) * FoodGroup.proteina.proteinG).round();
     final meals = [
       for (final e in day.meals.entries)
         MealTarget(e.key, e.value.kcal.round(), e.value.proteinG.round(),
@@ -240,7 +356,8 @@ class _NutritionPlanViewState extends State<NutritionPlanView> {
         slots.contains(_slot) ? _slot! : defaultSlot(widget.now, slots);
     final target = meals.firstWhere((m) => m.slot == slot);
     final options = [
-      for (final o in optionsFor(slot, p.avoid)) scaleOption(o, target),
+      for (final o in optionsFor(slot, p.avoid, target: target))
+        scaleOption(o, target),
     ];
     final goal = p.isMinor && p.goal == NutritionGoal.cut
         ? NutritionGoal.maintain
@@ -280,10 +397,26 @@ class _NutritionPlanViewState extends State<NutritionPlanView> {
               ]),
               const SizedBox(height: 4),
               Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                Expanded(child: _Big(_thousands(t.kcal), 'kcal al día')),
+                Expanded(
+                    child: _Big(_thousands(dayKcal),
+                        dayType == null ? 'kcal al día' : 'kcal hoy')),
                 const SizedBox(width: 24),
-                Expanded(child: _Big('${t.proteinG} g', 'proteína')),
+                Expanded(child: _Big('$dayProtein g', 'proteína')),
               ]),
+              if (dayType != null) ...[
+                const SizedBox(height: 12),
+                _DayChip(dayType),
+              ],
+              if (widget.adjustKcal != 0 || widget.weeklyRate == null) ...[
+                const SizedBox(height: 16),
+                _Note(
+                    _progressText(goal, widget.adjustKcal, widget.weeklyRate)),
+              ],
+              if (day.suggestMoreMeals) ...[
+                const SizedBox(height: 8),
+                const _Note('Con 5 comidas al día tu plan queda completo. '
+                    'Así los platos no tienen que ser más grandes.'),
+              ],
               if (p.isMinor) ...[
                 const SizedBox(height: 16),
                 const _Note(kMinorNotice),
@@ -317,8 +450,7 @@ class _NutritionPlanViewState extends State<NutritionPlanView> {
                   ),
               ]),
               const SizedBox(height: 16),
-              Text(
-                  '${target.portions!.label} · elige una',
+              Text('${target.portions!.label} · elige una',
                   style:
                       TextStyle(color: AppColors.textSecondary, fontSize: 14)),
               const SizedBox(height: 8),
@@ -368,6 +500,69 @@ class _NutritionPlanViewState extends State<NutritionPlanView> {
         ),
       ),
     ]);
+  }
+}
+
+/// "Ajustamos tu plan: −100 kcal (≈ 1 harina menos). Bajaste 0,2 % por
+/// semana; la meta es bajar 0,5–1 %." o la invitación a registrar el peso.
+String _progressText(NutritionGoal goal, int adjust, double? rate) {
+  if (rate == null && adjust == 0) {
+    return 'Registra tu peso cada semana en Progreso para afinar tu plan.';
+  }
+  String pct(double v) => v
+      .abs()
+      .toStringAsFixed(v.abs() < 1 && (v * 100).round() % 10 != 0 ? 2 : 1)
+      .replaceAll('.', ',')
+      .replaceFirst(RegExp(r',0$'), '');
+  final parts = <String>[];
+  if (adjust != 0) {
+    final n = (adjust.abs() / FoodGroup.harina.kcal).round();
+    final sign = adjust > 0 ? '+' : '−';
+    parts.add('Ajustamos tu plan: $sign${adjust.abs()} kcal '
+        '(≈ $n ${n == 1 ? 'harina' : 'harinas'} ${adjust > 0 ? 'más' : 'menos'}).');
+  }
+  if (rate != null) {
+    final r = expectedWeeklyRatePct(goal);
+    final did = rate.abs() < 0.05
+        ? 'Tu peso se mantuvo'
+        : '${rate < 0 ? 'Bajaste' : 'Subiste'} ${pct(rate)} % por semana';
+    final target = switch (goal) {
+      NutritionGoal.cut => 'bajar ${pct(r.max)}–${pct(r.min)} %',
+      NutritionGoal.gain => 'subir ${pct(r.min)}–${pct(r.max)} %',
+      NutritionGoal.maintain => 'mantenerte (±${pct(r.max)} %)',
+    };
+    parts.add('$did; la meta es $target.');
+  }
+  return parts.join(' ');
+}
+
+/// "Hoy: día de pierna · +1 harina +1 proteína" — el cambio en acento.
+class _DayChip extends StatelessWidget {
+  const _DayChip(this.day);
+  final DayType day;
+
+  @override
+  Widget build(BuildContext context) {
+    final (label, change) = switch (day) {
+      DayType.legs => ('día de pierna', '+1 harina +1 proteína'),
+      DayType.training => ('día de entreno', '+½ harina'),
+      DayType.rest => ('descanso', '−½ harina'),
+    };
+    return Text.rich(
+      TextSpan(
+        style: TextStyle(
+            color: AppColors.textPrimary,
+            fontSize: 14,
+            fontWeight: FontWeight.w700),
+        children: [
+          TextSpan(text: 'Hoy: $label · '),
+          TextSpan(
+              text: change,
+              style: TextStyle(
+                  color: AppColors.primaryText, fontWeight: FontWeight.w900)),
+        ],
+      ),
+    );
   }
 }
 
@@ -595,7 +790,9 @@ class _Tips extends StatelessWidget {
                 padding: const EdgeInsets.only(bottom: 6),
                 child: Text('· $t',
                     style: TextStyle(
-                        color: AppColors.textPrimary, fontSize: 14, height: 1.35)),
+                        color: AppColors.textPrimary,
+                        fontSize: 14,
+                        height: 1.35)),
               ),
           ],
         ),

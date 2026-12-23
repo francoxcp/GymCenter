@@ -26,37 +26,103 @@ class ScaledOption {
       this.option, this.items, this.kcal, this.proteinG, this.priceCrc);
 }
 
+bool _isSnack(MealSlot s) => s == MealSlot.snackAm || s == MealSlot.snackPm;
+
 /// Platos de un tiempo de comida sin lo que el socio no come.
-List<MealOption> optionsFor(MealSlot slot, Set<String> avoid) => [
-      for (final o in kMealCatalog)
-        if (o.slots.contains(slot) && o.tags.intersection(avoid).isEmpty) o,
-    ];
+///
+/// Con [target], la merienda AM que lleva harina o proteína usa las meriendas
+/// de la tarde (la fruta sola no alcanza), y se ocultan los platos que no
+/// caben en los topes por alimento mientras queden al menos 3.
+List<MealOption> optionsFor(MealSlot slot, Set<String> avoid,
+    {MealTarget? target}) {
+  final pz = target?.portions;
+  final asSnack = slot == MealSlot.snackAm &&
+      pz != null &&
+      pz[FoodGroup.harina] + pz[FoodGroup.proteina] > 0;
+  final from = asSnack ? MealSlot.snackPm : slot;
+  final all = [
+    for (final o in kMealCatalog)
+      if (o.slots.contains(from) && o.tags.intersection(avoid).isEmpty) o,
+  ];
+  if (target == null) return all;
+  final fit = all.where((o) => fitsCaps(o, target)).toList();
+  return fit.length >= 3 ? fit : all;
+}
 
 /// Alimento que se agrega si la comida pide un grupo que el plato no trae.
-const _defaults = {
-  FoodGroup.grasa: 'aceite',
-  FoodGroup.vegetal: 'ensalada',
-  FoodGroup.fruta: 'fruta',
+String? _defaultFood(FoodGroup g, MealSlot slot) => switch (g) {
+      FoodGroup.grasa => _isSnack(slot) ? 'mani' : 'aceite',
+      FoodGroup.vegetal => 'ensalada',
+      FoodGroup.fruta => 'fruta',
+      _ => null,
+    };
+
+/// Acompañamiento para lo que pasa del tope de un alimento (sin etiquetas de
+/// exclusión, para no romper lo que el socio evita).
+const _sides = <FoodGroup, Map<bool, List<String>>>{
+  FoodGroup.harina: {
+    true: ['arroz', 'papa', 'tortilla'], // almuerzo y cena
+    false: ['pan', 'tortilla', 'galletas'], // desayuno y meriendas
+  },
+  FoodGroup.proteina: {
+    true: ['pollo', 'jamon'],
+    false: ['jamon', 'pollo'],
+  },
+  FoodGroup.grasa: {
+    true: ['aguacate', 'aceite'],
+    false: ['aguacate', 'mani'],
+  },
 };
+
+List<(Food, double)> _parts(MealOption o, MealTarget t) {
+  final pz = t.portions ?? const Portions({});
+  final present = {for (final c in o.components) c.group};
+  return [
+    for (final c in o.components) (kFoods[c.foodId]!, pz[c.group] * c.share),
+    for (final g in FoodGroup.values)
+      if (!present.contains(g) && pz[g] > 0 && _defaultFood(g, t.slot) != null)
+        (kFoods[_defaultFood(g, t.slot)]!, pz[g]),
+  ];
+}
+
+/// ¿Cabe el plato [o] en las porciones de [t] sin pasar ningún tope?
+bool fitsCaps(MealOption o, MealTarget t) {
+  for (final (food, portions) in _parts(o, t)) {
+    final max = food.maxGrams;
+    if (max == null || portions <= 0) continue;
+    if (_round(food, portions * food.portionGrams) > max + 1e-6) return false;
+  }
+  return true;
+}
 
 /// Cantidades del plato [o] para las porciones de [t]: cada alimento recibe
 /// porciones del grupo × su parte × gramos por porción, en medidas caseras.
+/// Ningún alimento pasa su tope: el resto va como acompañamiento.
 ScaledOption scaleOption(MealOption o, MealTarget t) {
-  final pz = t.portions ?? const Portions({});
-  final present = {for (final c in o.components) c.group};
-  final parts = [
-    for (final c in o.components) (kFoods[c.foodId]!, pz[c.group] * c.share),
-    for (final e in _defaults.entries)
-      if (!present.contains(e.key) && pz[e.key] > 0)
-        (kFoods[e.value]!, pz[e.key]),
-  ];
-
   final items = <ScaledItem>[];
-  for (final (food, portions) in parts) {
+  final excess = <FoodGroup, double>{};
+  for (final (food, portions) in _parts(o, t)) {
     if (portions <= 0) continue;
-    final g = _round(food, portions * food.portionGrams);
+    var g = _round(food, portions * food.portionGrams);
+    final max = food.maxGrams;
+    if (max != null && g > max + 1e-6) {
+      excess[food.group] =
+          (excess[food.group] ?? 0) + portions - max / food.portionGrams;
+      g = max;
+    }
     items.add(ScaledItem(food, g, _label(food, g)));
   }
+  final main = t.slot == MealSlot.lunch || t.slot == MealSlot.dinner;
+  excess.forEach((group, portions) {
+    final used = {for (final it in items) it.food.id};
+    final id = _sides[group]?[main]
+        ?.firstWhere((id) => !used.contains(id), orElse: () => '');
+    if (id == null || id.isEmpty || portions < .5) return;
+    final side = kFoods[id]!;
+    final g = math.min(_round(side, portions * side.portionGrams),
+        side.maxGrams ?? double.infinity);
+    items.add(ScaledItem(side, g, _label(side, g)));
+  });
   double sum(double Function(Food) per100) =>
       items.fold(0.0, (a, it) => a + per100(it.food) * it.grams / 100);
   return ScaledOption(
@@ -82,7 +148,9 @@ bool isHouseholdMeasure(Food f, double grams) {
   final units = grams / unit;
   if (unit >= 100) {
     final k = units * 12;
-    return (k - k.round()).abs() < 1e-6 && k.round() > 0 && _niceTwelfth(k.round());
+    return (k - k.round()).abs() < 1e-6 &&
+        k.round() > 0 &&
+        _niceTwelfth(k.round());
   }
   final h = units * 2;
   return (h - h.round()).abs() < 1e-6 && h.round() > 0;

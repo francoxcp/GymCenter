@@ -202,6 +202,14 @@ class OfflineSyncQueue extends ChangeNotifier with WidgetsBindingObserver {
     return removed;
   }
 
+  /// Vacía la cola entera (salida sin saber de qué cuenta era la sesión).
+  Future<void> discardAll() async {
+    if (_ops.isEmpty) return;
+    _ops.clear();
+    await _save();
+    notifyListeners();
+  }
+
   // ── Internos ────────────────────────────────────────────────────────────
 
   String _uid() => _client.auth.currentUser?.id ?? '';

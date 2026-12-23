@@ -21,6 +21,7 @@ import '../models/superset.dart';
 import '../widgets/superset_editor.dart' show kSupersetRailWidth;
 import '../../../shared/widgets/primary_button.dart';
 import '../../../shared/widgets/exercise_media.dart';
+import '../../../shared/widgets/youtube/youtube.dart' show youTubeId;
 import 'workout_summary_screen.dart';
 import '../services/workout_completion.dart';
 import '../../../features/progress/providers/body_measurement_provider.dart';
@@ -460,7 +461,8 @@ class _TodayWorkoutScreenState extends State<TodayWorkoutScreen>
     final cache = DefaultCacheManager();
     for (final ex in exercises) {
       final url = ex.videoUrl;
-      if (url != null && url.isNotEmpty) {
+      // Los de YouTube no se descargan: se reproducen en línea
+      if (url != null && url.isNotEmpty && youTubeId(url) == null) {
         cache.getFileFromCache(url).then((info) {
           if (info == null) {
             // No está en caché ? descargar en background silenciosamente

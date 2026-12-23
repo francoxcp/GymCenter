@@ -9,11 +9,14 @@ import '../../auth/models/user.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../progress/providers/body_measurement_provider.dart';
 import '../services/meal_choice_store.dart';
+import '../services/meal_log.dart';
+import '../services/meal_log_store.dart';
 import '../services/meal_scaler.dart';
 import '../services/nutrition_calculator.dart';
 import '../services/nutrition_prefs.dart';
 import '../services/portions.dart';
 import '../services/progress_adjust.dart';
+import 'meal_history_screen.dart';
 import 'nutrition_setup_screen.dart';
 
 const kNutritionDisclaimer =
@@ -107,7 +110,8 @@ class _NutritionScreenState extends State<NutritionScreen> {
   int _trainingDays = 3;
   Map<String, dynamic>? _local;
   double? _planWeight;
-  Map<MealSlot, String> _choices = const {};
+  List<MealLog> _logs = const [];
+  String? _pausedNote;
   bool _loading = true;
   DayType? _day;
   int _kcalAdjust = 0;
@@ -138,7 +142,7 @@ class _NutritionScreenState extends State<NutritionScreen> {
       await measures.loadMeasurements();
     }
     final days = await loadTrainingDays(user.id);
-    final choices = await MealChoiceStore.today(user.id);
+    final logs = await MealLogStore.load(user.id);
     final now = DateTime.now();
     final dayType = await loadTodayDayType(user.id, now);
 
@@ -159,14 +163,20 @@ class _NutritionScreenState extends State<NutritionScreen> {
             local: local,
             userKg: user.weightKg),
         trainingDays: days);
-    final next = nextAdjust(
-      current: current,
-      goal: goalFromLabel(user.goal),
-      isMinor: (user.age ?? 99) < 18,
-      rate: rate,
-      now: now,
-      minAdjust: profile == null ? -300 : adjustFloor(profile),
-    );
+    // Sin seguir el plan no se ajusta: primero comer lo que dice.
+    final meals = profile?.mealsPerDay ?? 4;
+    final a = adherence(logs, meals, now);
+    final paused = a.used && a.eaten < a.expected * 0.7;
+    final next = paused
+        ? (state: current, delta: 0, rate: rate)
+        : nextAdjust(
+            current: current,
+            goal: goalFromLabel(user.goal),
+            isMinor: (user.age ?? 99) < 18,
+            rate: rate,
+            now: now,
+            minAdjust: profile == null ? -300 : adjustFloor(profile),
+          );
     var saved = local;
     if (next.state.kcal != current.kcal ||
         next.state.at != current.at ||
@@ -178,7 +188,11 @@ class _NutritionScreenState extends State<NutritionScreen> {
     setState(() {
       _local = saved;
       _trainingDays = days;
-      _choices = choices;
+      _logs = logs;
+      _pausedNote = paused
+          ? 'Marcaste ${a.eaten} de ${a.expected} comidas desde que empezaste '
+              'a registrar. Primero sigamos el plan y luego ajustamos.'
+          : null;
       _day = dayType;
       _kcalAdjust = next.state.kcal;
       _rate = rate;
@@ -230,13 +244,18 @@ class _NutritionScreenState extends State<NutritionScreen> {
       day: _day,
       adjustKcal: _kcalAdjust,
       weeklyRate: _rate,
-      choices: _choices,
+      logs: _logs,
+      pausedNote: _pausedNote,
       now: DateTime.now(),
       onAdjust: _adjust,
-      onChoose: (slot, id) {
-        MealChoiceStore.choose(user.id, slot, id);
-        _choices = {..._choices}..[slot] = id ?? '';
-        if (id == null) _choices.remove(slot);
+      onHistory: () => Navigator.of(context).push(
+          MaterialPageRoute(builder: (_) => MealHistoryScreen(logs: _logs))),
+      onChange: (slot, log) async {
+        final now = DateTime.now();
+        final logs = log == null
+            ? await MealLogStore.remove(user.id, now, slot)
+            : await MealLogStore.save(user.id, log);
+        if (mounted) setState(() => _logs = logs);
       },
     );
   }
@@ -247,10 +266,12 @@ class NutritionPlanView extends StatefulWidget {
   const NutritionPlanView({
     super.key,
     required this.profile,
-    required this.choices,
+    required this.logs,
     required this.now,
-    required this.onChoose,
+    required this.onChange,
     required this.onAdjust,
+    this.onHistory,
+    this.pausedNote,
     this.day,
     this.adjustKcal = 0,
     this.weeklyRate,
@@ -266,10 +287,18 @@ class NutritionPlanView extends StatefulWidget {
 
   /// Ritmo de cambio del peso (% por semana); null sin datos suficientes.
   final double? weeklyRate;
-  final Map<MealSlot, String> choices;
+
+  /// Registros de comida (últimos días); los de hoy arman el día.
+  final List<MealLog> logs;
   final DateTime now;
-  final void Function(MealSlot slot, String? optionId) onChoose;
+
+  /// Elegir, marcar "Lo comí" o (con null) quitar la elección de una comida.
+  final void Function(MealSlot slot, MealLog? log) onChange;
   final VoidCallback onAdjust;
+  final VoidCallback? onHistory;
+
+  /// Ajuste en pausa porque no se marcó suficiente del plan.
+  final String? pausedNote;
 
   @override
   State<NutritionPlanView> createState() => _NutritionPlanViewState();
@@ -278,18 +307,59 @@ class NutritionPlanView extends StatefulWidget {
 class _NutritionPlanViewState extends State<NutritionPlanView> {
   MealSlot? _slot;
   String? _open;
-  late Map<MealSlot, String> _choices = {...widget.choices};
+  late List<MealLog> _logs = widget.logs;
 
   @override
   void didUpdateWidget(NutritionPlanView old) {
     super.didUpdateWidget(old);
-    if (old.choices != widget.choices) _choices = {...widget.choices};
+    if (old.logs != widget.logs) _logs = widget.logs;
   }
 
-  void _choose(MealSlot slot, String id) {
-    final unchoose = _choices[slot] == id;
-    setState(() => unchoose ? _choices.remove(slot) : _choices[slot] = id);
-    widget.onChoose(slot, unchoose ? null : id);
+  DateTime get _today =>
+      DateTime(widget.now.year, widget.now.month, widget.now.day);
+
+  /// Lo de hoy, por comida (el día empieza vacío).
+  Map<MealSlot, MealLog> get _todayLogs => {
+        for (final l in _logs)
+          if (dayKey(l.day) == dayKey(_today)) l.slot: l,
+      };
+
+  void _set(MealSlot slot, MealLog? log) {
+    setState(() {
+      _logs = [
+        for (final l in _logs)
+          if (!(dayKey(l.day) == dayKey(_today) && l.slot == slot)) l,
+        if (log != null) log,
+      ];
+    });
+    widget.onChange(slot, log);
+  }
+
+  void _choose(MealSlot slot, ScaledOption s) {
+    final current = _todayLogs[slot];
+    if (current?.optionId == s.option.id) return _set(slot, null);
+    _set(
+        slot,
+        MealLog(
+          day: _today,
+          slot: slot,
+          optionId: s.option.id,
+          optionName: s.option.name,
+          kcal: s.kcal,
+          proteinG: s.proteinG,
+          eatenAt: null,
+          updatedAt: DateTime.now(),
+        ));
+  }
+
+  void _toggleEaten(MealSlot slot) {
+    final l = _todayLogs[slot];
+    if (l == null) return;
+    _set(
+        slot,
+        l.eaten
+            ? l.copyWith(clearEaten: true, updatedAt: DateTime.now())
+            : l.copyWith(eatenAt: DateTime.now(), updatedAt: DateTime.now()));
   }
 
   @override
@@ -363,18 +433,34 @@ class _NutritionPlanViewState extends State<NutritionPlanView> {
         ? NutritionGoal.maintain
         : p.goal;
 
-    // Suma de lo elegido hoy
-    var kcal = 0, protein = 0, chosen = 0;
+    // Suma del día: lo comido tal como se registró; lo elegido, con las
+    // porciones de hoy y solo si el plato sigue permitido.
+    final today = _todayLogs;
+    var kcal = 0, protein = 0;
+    final states = <_MealState>[];
     for (final m in meals) {
-      final id = _choices[m.slot];
-      if (id == null) continue;
-      final o = kMealCatalog.where((o) => o.id == id).firstOrNull;
-      if (o == null) continue;
+      final l = today[m.slot];
+      if (l != null && l.eaten) {
+        kcal += l.kcal;
+        protein += l.proteinG;
+        states.add(_MealState.eaten);
+        continue;
+      }
+      final o = l == null
+          ? null
+          : optionsFor(m.slot, p.avoid)
+              .where((o) => o.id == l.optionId)
+              .firstOrNull;
+      if (o == null) {
+        states.add(_MealState.none);
+        continue;
+      }
       final s = scaleOption(o, m);
       kcal += s.kcal;
       protein += s.proteinG;
-      chosen++;
+      states.add(_MealState.chosen);
     }
+    final streak = mealStreak(_logs, slots.length, widget.now);
 
     return Column(children: [
       Expanded(
@@ -392,6 +478,12 @@ class _NutritionPlanViewState extends State<NutritionPlanView> {
                           fontWeight: FontWeight.w800,
                           letterSpacing: 1.6)),
                 ),
+                if (widget.onHistory != null)
+                  IconButton(
+                    onPressed: widget.onHistory,
+                    tooltip: 'Historial',
+                    icon: Icon(Icons.history, color: AppColors.textSecondary),
+                  ),
                 TextButton(
                     onPressed: widget.onAdjust, child: const Text('Ajustar')),
               ]),
@@ -407,7 +499,30 @@ class _NutritionPlanViewState extends State<NutritionPlanView> {
                 const SizedBox(height: 12),
                 _DayChip(dayType),
               ],
-              if (widget.adjustKcal != 0 || widget.weeklyRate == null) ...[
+              if (streak > 0) ...[
+                const SizedBox(height: 12),
+                Text.rich(
+                  TextSpan(children: [
+                    TextSpan(
+                        text: 'Racha: ',
+                        style: TextStyle(color: AppColors.textSecondary)),
+                    TextSpan(
+                        text: streak == 1 ? '1 día' : '$streak días',
+                        style: TextStyle(
+                            color: AppColors.primaryText,
+                            fontWeight: FontWeight.w900)),
+                    TextSpan(
+                        text: ' cumpliendo el plan',
+                        style: TextStyle(color: AppColors.textSecondary)),
+                  ]),
+                  style: const TextStyle(fontSize: 14),
+                ),
+              ],
+              if (widget.pausedNote != null) ...[
+                const SizedBox(height: 16),
+                _Note(widget.pausedNote!),
+              ] else if (widget.adjustKcal != 0 ||
+                  widget.weeklyRate == null) ...[
                 const SizedBox(height: 16),
                 _Note(
                     _progressText(goal, widget.adjustKcal, widget.weeklyRate)),
@@ -430,8 +545,9 @@ class _NutritionPlanViewState extends State<NutritionPlanView> {
                     showCheckmark: false,
                     visualDensity: VisualDensity.compact,
                     labelPadding: const EdgeInsets.symmetric(horizontal: 4),
-                    avatar: _choices.containsKey(s)
-                        ? Icon(Icons.check,
+                    avatar: today.containsKey(s)
+                        ? Icon(
+                            today[s]!.eaten ? Icons.check_circle : Icons.check,
                             size: 16,
                             color: s == slot
                                 ? AppColors.onPrimary
@@ -466,10 +582,13 @@ class _NutritionPlanViewState extends State<NutritionPlanView> {
                 _OptionTile(
                   option: s,
                   open: _open == s.option.id,
-                  chosen: _choices[slot] == s.option.id,
+                  chosen: today[slot]?.optionId == s.option.id,
+                  eaten: today[slot]?.optionId == s.option.id &&
+                      today[slot]!.eaten,
                   onTap: () => setState(
                       () => _open = _open == s.option.id ? null : s.option.id),
-                  onChoose: () => _choose(slot, s.option.id),
+                  onChoose: () => _choose(slot, s),
+                  onEaten: () => _toggleEaten(slot),
                 ),
               const SizedBox(height: 16),
               const _Tips(),
@@ -483,22 +602,7 @@ class _NutritionPlanViewState extends State<NutritionPlanView> {
           ),
         ),
       ),
-      Container(
-        width: double.infinity,
-        padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
-        decoration: BoxDecoration(
-          color: AppColors.surface,
-          border: Border(top: BorderSide(color: AppColors.cardBackground)),
-        ),
-        child: Text(
-          'Tu día: $chosen de ${slots.length} comidas elegidas'
-          '${chosen > 0 ? ' · ${_thousands(kcal)} kcal · $protein g proteína' : ''}',
-          style: TextStyle(
-              color: AppColors.textPrimary,
-              fontSize: 13,
-              fontWeight: FontWeight.w700),
-        ),
-      ),
+      _DayBar(states: states, kcal: kcal, protein: protein, goalKcal: dayKcal),
     ]);
   }
 }
@@ -631,15 +735,19 @@ class _OptionTile extends StatelessWidget {
     required this.option,
     required this.open,
     required this.chosen,
+    required this.eaten,
     required this.onTap,
     required this.onChoose,
+    required this.onEaten,
   });
 
   final ScaledOption option;
   final bool open;
   final bool chosen;
+  final bool eaten;
   final VoidCallback onTap;
   final VoidCallback onChoose;
+  final VoidCallback onEaten;
 
   @override
   Widget build(BuildContext context) {
@@ -690,6 +798,10 @@ class _OptionTile extends StatelessWidget {
                           color: AppColors.textSecondary, fontSize: 12)),
                 ]),
               ]),
+              if (chosen) ...[
+                const SizedBox(height: 12),
+                _EatenButton(eaten: eaten, onPressed: onEaten),
+              ],
               AnimatedSize(
                 duration: const Duration(milliseconds: 200),
                 curve: Curves.easeOut,
@@ -797,4 +909,126 @@ class _Tips extends StatelessWidget {
           ],
         ),
       );
+}
+
+enum _MealState { none, chosen, eaten }
+
+/// "Lo comí" en la comida elegida; ya marcada, "Comido" (tocar desmarca).
+class _EatenButton extends StatelessWidget {
+  const _EatenButton({required this.eaten, required this.onPressed});
+  final bool eaten;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+        width: double.infinity,
+        height: 48,
+        child: AnimatedSwitcher(
+          duration: const Duration(milliseconds: 220),
+          transitionBuilder: (c, a) => ScaleTransition(scale: a, child: c),
+          child: eaten
+              ? OutlinedButton.icon(
+                  key: const ValueKey('eaten'),
+                  onPressed: onPressed,
+                  icon: const Icon(Icons.check_circle),
+                  label: const Text('Comido'),
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size.fromHeight(48),
+                    foregroundColor: AppColors.primaryText,
+                    side: BorderSide(color: AppColors.primary),
+                  ),
+                )
+              : FilledButton(
+                  key: const ValueKey('eat'),
+                  onPressed: onPressed,
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size.fromHeight(48),
+                    backgroundColor: AppColors.primary,
+                    foregroundColor: AppColors.onPrimary,
+                    textStyle: const TextStyle(
+                        fontSize: 16, fontWeight: FontWeight.w800),
+                  ),
+                  child: const Text('Lo comí'),
+                ),
+        ),
+      );
+}
+
+/// Pie del día: un tramo por comida (comido lleno, elegido tenue) y los
+/// totales, que suben hasta el número nuevo.
+class _DayBar extends StatelessWidget {
+  const _DayBar({
+    required this.states,
+    required this.kcal,
+    required this.protein,
+    required this.goalKcal,
+  });
+  final List<_MealState> states;
+  final int kcal;
+  final int protein;
+  final int goalKcal;
+
+  @override
+  Widget build(BuildContext context) {
+    final complete = states.every((s) => s == _MealState.eaten);
+    final empty = states.every((s) => s == _MealState.none);
+    const anim = Duration(milliseconds: 400);
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        border: Border(top: BorderSide(color: AppColors.cardBackground)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(children: [
+            for (var i = 0; i < states.length; i++) ...[
+              if (i > 0) const SizedBox(width: 4),
+              Expanded(
+                child: AnimatedContainer(
+                  duration: anim,
+                  curve: Curves.easeOut,
+                  height: 6,
+                  decoration: BoxDecoration(
+                    color: switch (states[i]) {
+                      _MealState.eaten => AppColors.primary,
+                      _MealState.chosen =>
+                        AppColors.primary.withValues(alpha: 0.35),
+                      _MealState.none => AppColors.cardBackground,
+                    },
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ),
+            ],
+          ]),
+          const SizedBox(height: 8),
+          TweenAnimationBuilder<double>(
+            tween: Tween(end: kcal.toDouble()),
+            duration: anim,
+            curve: Curves.easeOut,
+            builder: (context, v, _) {
+              final k = _thousands(v.round());
+              final text = empty
+                  ? 'Tu día: elige cada comida y marca lo que comes'
+                  : complete
+                      ? 'Día completo · $k kcal · $protein g proteína'
+                      : 'Tu día: $k de ${_thousands(goalKcal)} kcal · '
+                          '$protein g proteína';
+              return Text(text,
+                  key: const ValueKey('day-total'),
+                  style: TextStyle(
+                      color: complete
+                          ? AppColors.primaryText
+                          : AppColors.textPrimary,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w800));
+            },
+          ),
+        ],
+      ),
+    );
+  }
 }

@@ -18,6 +18,10 @@ import '../../../shared/services/offline_sync_queue.dart';
 class AuthProvider extends ChangeNotifier {
   bool _isAuthenticated = false;
   User? _currentUser;
+
+  /// Última cuenta con sesión en este teléfono (para limpiar al salir aunque
+  /// el perfil no haya llegado a cargar).
+  String? _lastSessionUserId;
   bool _isLoading = false;
   // true mientras se verifica la sesión guardada al arrancar — evita el flash de login
   bool _isInitializing = true;
@@ -235,6 +239,7 @@ class AuthProvider extends ChangeNotifier {
   }
 
   Future<void> _loadCurrentUser(String userId) async {
+    _lastSessionUserId = userId;
     try {
       final response = await SupabaseConfig.client
           .from('users')
@@ -423,6 +428,12 @@ class AuthProvider extends ChangeNotifier {
       // (con la sesión aún activa para que RLS permita borrarla).
       await WebPushService().unsubscribe();
       ChatService.stopListening();
+      // Subir lo pendiente (cuestionario, "Lo comí", series sin conexión)
+      // antes de borrar los datos locales; sin red no bloquea el cierre.
+      await Future.wait([
+        syncPendingNutrition().then((_) {}, onError: (_) {}),
+        OfflineSyncQueue.instance.flush(),
+      ]).timeout(const Duration(seconds: 5), onTimeout: () => const []);
       await SupabaseConfig.auth.signOut();
       await _clearSessionData();
     } catch (e) {
@@ -433,18 +444,40 @@ class AuthProvider extends ChangeNotifier {
   /// Limpia datos del usuario de memoria y SharedPreferences.
   /// Evita filtración de datos en dispositivos compartidos.
   Future<void> _clearSessionData() async {
+    // Lo que no se pudo subir no queda en el teléfono para otra persona
+    // (en cualquier salida: botón, sesión vencida o cuenta eliminada).
+    final uid = _currentUser?.id ??
+        _lastSessionUserId ??
+        SupabaseConfig.auth.currentUser?.id;
+    _lastSessionUserId = null;
+    final hadSession = _isAuthenticated || uid != null;
     _isAuthenticated = false;
     _currentUser = null;
     _org = null;
     _isPlatformAdmin = false;
     notifyListeners();
     try {
+      // Sin saber de quién era la sesión, se vacía toda la cola.
+      // (Una segunda limpieza de la misma salida no borra nada más.)
+      if (uid != null) {
+        await OfflineSyncQueue.instance.discardFor(uid);
+      } else if (hadSession) {
+        await OfflineSyncQueue.instance.discardAll();
+      }
       await OfflineCacheService().clearCache();
       final prefs = await SharedPreferences.getInstance();
       // Limpiar timer de workouts y preferencias de sesión
       final keys = prefs.getKeys().where(
             (k) =>
                 k.startsWith('workout_timer_') ||
+                // Comidas registradas (incluye meal_logs_removed_) y las
+                // elecciones del formato anterior
+                k.startsWith('meal_logs_') ||
+                k.startsWith('meal_choice_') ||
+                // Cuestionario de alimentación (peso, meta, ajuste) y series
+                // del entreno en curso
+                k.startsWith('nutrition_profile_') ||
+                k.startsWith('workout_sets_') ||
                 k == 'last_progress_report_date',
           );
       for (final key in keys) {

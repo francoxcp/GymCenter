@@ -149,12 +149,18 @@ class OfflineSyncQueue extends ChangeNotifier with WidgetsBindingObserver {
   /// Reintenta las operaciones pendientes del usuario actual, en orden.
   Future<void> flush() async {
     if (_flushing) return;
+    final now = DateTime.now();
+    // Vencidas de cualquier cuenta, aun sin sesión: no quedan para siempre.
+    final before = _ops.length;
+    _ops.removeWhere((o) => now.difference(o.createdAt) > _maxAge);
+    var changed = _ops.length != before;
     final uid = _client.auth.currentUser?.id;
-    if (uid == null) return;
+    if (uid == null) {
+      if (changed) await _save();
+      return;
+    }
     _flushing = true;
-    var changed = false;
     try {
-      final now = DateTime.now();
       for (final op in List<PendingOp>.from(_ops)) {
         if (op.userId != uid) continue;
         if (now.difference(op.createdAt) > _maxAge) {
@@ -181,6 +187,27 @@ class OfflineSyncQueue extends ChangeNotifier with WidgetsBindingObserver {
         notifyListeners();
       }
     }
+  }
+
+  /// Borra del teléfono lo pendiente de [userId] (al cerrar sesión, después
+  /// de intentar subirlo): en un teléfono compartido no queda para otro.
+  Future<int> discardFor(String userId) async {
+    final before = _ops.length;
+    _ops.removeWhere((o) => o.userId == userId);
+    final removed = before - _ops.length;
+    if (removed > 0) {
+      await _save();
+      notifyListeners();
+    }
+    return removed;
+  }
+
+  /// Vacía la cola entera (salida sin saber de qué cuenta era la sesión).
+  Future<void> discardAll() async {
+    if (_ops.isEmpty) return;
+    _ops.clear();
+    await _save();
+    notifyListeners();
   }
 
   // ── Internos ────────────────────────────────────────────────────────────

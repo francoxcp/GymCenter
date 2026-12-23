@@ -149,19 +149,18 @@ class OfflineSyncQueue extends ChangeNotifier with WidgetsBindingObserver {
   /// Reintenta las operaciones pendientes del usuario actual, en orden.
   Future<void> flush() async {
     if (_flushing) return;
+    final now = DateTime.now();
+    // Vencidas de cualquier cuenta, aun sin sesión: no quedan para siempre.
+    final before = _ops.length;
+    _ops.removeWhere((o) => now.difference(o.createdAt) > _maxAge);
+    var changed = _ops.length != before;
     final uid = _client.auth.currentUser?.id;
-    if (uid == null) return;
+    if (uid == null) {
+      if (changed) await _save();
+      return;
+    }
     _flushing = true;
-    var changed = false;
     try {
-      final now = DateTime.now();
-      // Vencidas de cualquier cuenta: no quedan para siempre en el teléfono.
-      final expired =
-          _ops.where((o) => now.difference(o.createdAt) > _maxAge).toList();
-      if (expired.isNotEmpty) {
-        _ops.removeWhere(expired.contains);
-        changed = true;
-      }
       for (final op in List<PendingOp>.from(_ops)) {
         if (op.userId != uid) continue;
         if (now.difference(op.createdAt) > _maxAge) {

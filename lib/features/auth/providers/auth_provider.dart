@@ -425,13 +425,10 @@ class AuthProvider extends ChangeNotifier {
       ChatService.stopListening();
       // Subir lo pendiente (cuestionario, "Lo comí", series sin conexión)
       // antes de borrar los datos locales; sin red no bloquea el cierre.
-      final uid = _currentUser?.id;
       await Future.wait([
         syncPendingNutrition().then((_) {}, onError: (_) {}),
         OfflineSyncQueue.instance.flush(),
       ]).timeout(const Duration(seconds: 5), onTimeout: () => const []);
-      // Lo que no se pudo subir no queda en el teléfono para otra persona.
-      if (uid != null) await OfflineSyncQueue.instance.discardFor(uid);
       await SupabaseConfig.auth.signOut();
       await _clearSessionData();
     } catch (e) {
@@ -442,12 +439,16 @@ class AuthProvider extends ChangeNotifier {
   /// Limpia datos del usuario de memoria y SharedPreferences.
   /// Evita filtración de datos en dispositivos compartidos.
   Future<void> _clearSessionData() async {
+    // Lo que no se pudo subir no queda en el teléfono para otra persona
+    // (en cualquier salida: botón, sesión vencida o cuenta eliminada).
+    final uid = _currentUser?.id ?? SupabaseConfig.auth.currentUser?.id;
     _isAuthenticated = false;
     _currentUser = null;
     _org = null;
     _isPlatformAdmin = false;
     notifyListeners();
     try {
+      if (uid != null) await OfflineSyncQueue.instance.discardFor(uid);
       await OfflineCacheService().clearCache();
       final prefs = await SharedPreferences.getInstance();
       // Limpiar timer de workouts y preferencias de sesión

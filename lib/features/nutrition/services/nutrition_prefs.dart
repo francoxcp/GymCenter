@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../auth/models/user.dart';
+import 'progress_adjust.dart';
 
 /// Copia local del perfil alimentario: el plan se muestra aunque no haya
 /// conexión al guardar el cuestionario, y se reintenta subir después.
@@ -33,6 +34,14 @@ class NutritionPrefs {
     } catch (_) {
       return null;
     }
+  }
+
+  /// Guarda el ajuste por progreso junto al perfil, sin tocar lo demás.
+  /// Volver a guardar el cuestionario ([save]) lo borra: el plan arranca de 0.
+  static Future<void> saveAdjust(String userId, AdjustState s) async {
+    final data = await load(userId) ?? {};
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_key(userId), jsonEncode({...data, ...s.toPrefs()}));
   }
 
   static Future<bool> isPending(String userId) async =>

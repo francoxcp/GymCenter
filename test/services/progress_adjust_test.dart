@@ -8,7 +8,8 @@ final now = DateTime(2026, 12, 23, 9);
 
 /// Pesos con ritmo constante: [pct] %/semana desde [start] kg durante [days].
 List<({DateTime date, double kg})> trend(double pct,
-    {double start = 80, int days = 21, int every = 7}) => [
+        {double start = 80, int days = 21, int every = 7}) =>
+    [
       for (var d = days; d >= 0; d -= every)
         (
           date: now.subtract(Duration(days: d)),
@@ -17,7 +18,8 @@ List<({DateTime date, double kg})> trend(double pct,
     ];
 
 AdjustState st(int kcal, {int daysAgo = 15, String goal = 'cut'}) =>
-    AdjustState(kcal: kcal, at: now.subtract(Duration(days: daysAgo)), goal: goal);
+    AdjustState(
+        kcal: kcal, at: now.subtract(Duration(days: daysAgo)), goal: goal);
 
 void main() {
   group('weeklyRatePct', () {
@@ -65,8 +67,8 @@ void main() {
   });
 
   group('nextAdjust', () {
-    ({AdjustState state, int delta, double? rate}) run(AdjustState s,
-            double? rate,
+    ({AdjustState state, int delta, double? rate}) run(
+            AdjustState s, double? rate,
             {NutritionGoal goal = NutritionGoal.cut, bool minor = false}) =>
         nextAdjust(
             current: s, goal: goal, isMinor: minor, rate: rate, now: now);
@@ -81,10 +83,10 @@ void main() {
     });
 
     test('subir lento → +100; rápido → −100', () {
-      expect(run(st(0, goal: 'gain'), 0.05, goal: NutritionGoal.gain).delta,
-          100);
-      expect(run(st(0, goal: 'gain'), 0.5, goal: NutritionGoal.gain).delta,
-          -100);
+      expect(
+          run(st(0, goal: 'gain'), 0.05, goal: NutritionGoal.gain).delta, 100);
+      expect(
+          run(st(0, goal: 'gain'), 0.5, goal: NutritionGoal.gain).delta, -100);
     });
 
     test('mantener fuera de ±0,25 % → ∓100', () {
@@ -116,9 +118,9 @@ void main() {
     test('acumulado limitado a ±300', () {
       expect(run(st(-250), 0.2).state.kcal, -300);
       expect(run(st(-300), 0.2).delta, 0);
-      expect(run(st(280, goal: 'gain'), -0.2, goal: NutritionGoal.gain)
-          .state
-          .kcal, 300);
+      expect(
+          run(st(280, goal: 'gain'), -0.2, goal: NutritionGoal.gain).state.kcal,
+          300);
     });
 
     test('cambiar de meta reinicia a 0 y espera 14 días', () {

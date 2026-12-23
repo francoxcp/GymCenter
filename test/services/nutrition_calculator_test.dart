@@ -95,8 +95,8 @@ void main() {
 
   test('pesos extremos: proteína por peso de referencia y grasa ≥ 0,6 g/kg ref',
       () {
-    final heavy = computeTargets(
-        p(weight: 150, height: 190, goal: NutritionGoal.cut));
+    final heavy =
+        computeTargets(p(weight: 150, height: 190, goal: NutritionGoal.cut));
     // referencia = 27 × 1,9² = 97,5 kg → 2,0 g/kg
     expect(heavy.proteinG, 195);
     expect(heavy.fatG, greaterThanOrEqualTo(58));
@@ -109,8 +109,12 @@ void main() {
 
   test('reparto 3/4/5 comidas', () {
     expect(slotsFor(3), [MealSlot.breakfast, MealSlot.lunch, MealSlot.dinner]);
-    expect(slotsFor(4),
-        [MealSlot.breakfast, MealSlot.lunch, MealSlot.snackPm, MealSlot.dinner]);
+    expect(slotsFor(4), [
+      MealSlot.breakfast,
+      MealSlot.lunch,
+      MealSlot.snackPm,
+      MealSlot.dinner
+    ]);
     expect(slotsFor(5), MealSlot.values);
     final t = computeTargets(p(meals: 5));
     final total = t.kcal;
@@ -122,8 +126,11 @@ void main() {
       (total * .25).round(),
     ]);
     final t3 = computeTargets(p(meals: 3));
-    expect(t3.meals.map((m) => m.kcal),
-        [(t3.kcal * .3).round(), (t3.kcal * .4).round(), (t3.kcal * .3).round()]);
+    expect(t3.meals.map((m) => m.kcal), [
+      (t3.kcal * .3).round(),
+      (t3.kcal * .4).round(),
+      (t3.kcal * .3).round()
+    ]);
   });
 
   test('goalFromLabel / goalToLabel conservan Mejorar salud', () {
@@ -176,8 +183,8 @@ void main() {
 
     test('proteína con peso de referencia (mujer 100 kg 165 cm bajar → 147 g)',
         () {
-      final t = computeTargets(p(
-          weight: 100, height: 165, sex: 'female', goal: NutritionGoal.cut));
+      final t = computeTargets(
+          p(weight: 100, height: 165, sex: 'female', goal: NutritionGoal.cut));
       expect(t.proteinG, 147);
     });
 

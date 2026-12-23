@@ -115,8 +115,8 @@ ScaledOption scaleOption(MealOption o, MealTarget t) {
   final main = t.slot == MealSlot.lunch || t.slot == MealSlot.dinner;
   excess.forEach((group, portions) {
     final used = {for (final it in items) it.food.id};
-    final id = _sides[group]?[main]?.firstWhere((id) => !used.contains(id),
-        orElse: () => '');
+    final id = _sides[group]?[main]
+        ?.firstWhere((id) => !used.contains(id), orElse: () => '');
     if (id == null || id.isEmpty || portions < .5) return;
     final side = kFoods[id]!;
     final g = math.min(_round(side, portions * side.portionGrams),
@@ -148,7 +148,9 @@ bool isHouseholdMeasure(Food f, double grams) {
   final units = grams / unit;
   if (unit >= 100) {
     final k = units * 12;
-    return (k - k.round()).abs() < 1e-6 && k.round() > 0 && _niceTwelfth(k.round());
+    return (k - k.round()).abs() < 1e-6 &&
+        k.round() > 0 &&
+        _niceTwelfth(k.round());
   }
   final h = units * 2;
   return (h - h.round()).abs() < 1e-6 && h.round() > 0;

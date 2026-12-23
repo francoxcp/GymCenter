@@ -1,6 +1,5 @@
 import 'dart:math' as math;
 
-import '../models/nutrition_profile.dart';
 import 'nutrition_calculator.dart';
 
 /// Grupos del sistema de intercambio que usan las nutricionistas.
@@ -30,8 +29,7 @@ class Portions {
 
   double operator [](FoodGroup g) => _v[g] ?? 0;
 
-  double get kcal =>
-      FoodGroup.values.fold(0.0, (a, g) => a + this[g] * g.kcal);
+  double get kcal => FoodGroup.values.fold(0.0, (a, g) => a + this[g] * g.kcal);
   double get proteinG =>
       FoodGroup.values.fold(0.0, (a, g) => a + this[g] * g.proteinG);
 
@@ -130,8 +128,9 @@ double _floorHalf(double v) => (v * 2).floor() / 2;
 /// proteína + fruta. Ninguna comida pasa de [mealCap]: lo que no cabe se
 /// mueve a otra comida, a fruta, proteína o grasa, y si aún sobra se informa
 /// en [DayPortions.shortKcal].
-DayPortions dayPortions(NutritionProfile p,
-    {DayType day = DayType.training}) {
+///
+/// Sin [day] (no se sabe qué rutina toca hoy) se usa el plan base.
+DayPortions dayPortions(NutritionProfile p, {DayType? day}) {
   final t = computeTargets(p);
   final ref = referenceWeightKg(p);
   final goal = p.isMinor && p.goal == NutritionGoal.cut
@@ -140,8 +139,8 @@ DayPortions dayPortions(NutritionProfile p,
 
   final veg = goal == NutritionGoal.gain ? 3.0 : 2.0;
   const fruit = 2.0;
-  final vegF = FoodGroup.vegetal, harF = FoodGroup.harina;
-  final proF = FoodGroup.proteina, graF = FoodGroup.grasa;
+  const vegF = FoodGroup.vegetal, harF = FoodGroup.harina;
+  const proF = FoodGroup.proteina, graF = FoodGroup.grasa;
 
   // Se resuelve junto: la proteína del día sale de carnes/huevo/lácteos más
   // la que traen harinas y vegetales; la grasa, de las carnes más la añadida;
@@ -154,26 +153,26 @@ DayPortions dayPortions(NutritionProfile p,
   final dayKcal = t.kcal;
   final few = slots.length == 3;
   // Harinas que caben en el día sin pasar los topes de cada plato
-  final harinaRoom = slots.fold(
-      0.0, (a, s) => a + mealCap(s, dayKcal, fewMeals: few)[harF]);
+  final harinaRoom =
+      slots.fold(0.0, (a, s) => a + mealCap(s, dayKcal, fewMeals: few)[harF]);
 
   var harina = math.min(
       harinaRoom, math.max(3.0, (t.carbG - 15 * fruit - 5 * veg) / 15));
   var proteina = 4.0, grasa = 3.0;
   for (var i = 0; i < 4; i++) {
-    proteina = math.max(4.0,
-        (t.proteinG - harF.proteinG * harina - vegF.proteinG * veg) / 7);
+    proteina = math.max(
+        4.0, (t.proteinG - harF.proteinG * harina - vegF.proteinG * veg) / 7);
     grasa = math.max(3.0, (t.fatG - 3 * proteina - harina) / 5);
     harina = math.min(
         harinaRoom,
         math.max(
-        3.0,
-        (t.kcal -
-                proF.kcal * proteina -
-                graF.kcal * grasa -
-                FoodGroup.fruta.kcal * fruit -
-                vegF.kcal * veg) /
-            harF.kcal));
+            3.0,
+            (t.kcal -
+                    proF.kcal * proteina -
+                    graF.kcal * grasa -
+                    FoodGroup.fruta.kcal * fruit -
+                    vegF.kcal * veg) /
+                harF.kcal));
   }
 
   // Partes de cada grupo por comida (patrón de referencia con 4 comidas)
@@ -205,7 +204,8 @@ DayPortions dayPortions(NutritionProfile p,
   };
 
   final out = {for (final s in slots) s: <FoodGroup, double>{}};
-  shares.forEach((group, parts) => _distribute(totals[group]!, parts, group, out));
+  shares.forEach(
+      (group, parts) => _distribute(totals[group]!, parts, group, out));
 
   double get(MealSlot s, FoodGroup g) => out[s]![g] ?? 0;
   void add(MealSlot s, FoodGroup g, double v) => out[s]![g] = get(s, g) + v;
@@ -272,8 +272,8 @@ DayPortions dayPortions(NutritionProfile p,
   // no cupo en otra comida).
   double kcalNow() => slots.fold(
       0.0,
-      (a, s) => a +
-          FoodGroup.values.fold(0.0, (b, g) => b + get(s, g) * g.kcal));
+      (a, s) =>
+          a + FoodGroup.values.fold(0.0, (b, g) => b + get(s, g) * g.kcal));
   var pool = dayKcal - kcalNow();
 
   // Lo que no cupo: primero una fruta más (máx. 3 al día), luego harinas en
@@ -289,8 +289,8 @@ DayPortions dayPortions(NutritionProfile p,
   void moreFruit(int upTo) {
     while (pool >= FoodGroup.fruta.kcal * .75 &&
         slots.fold(0.0, (a, s) => a + get(s, FoodGroup.fruta)) < upTo) {
-      final s = fruitSlots.reduce((a, b) =>
-          get(b, FoodGroup.fruta) < get(a, FoodGroup.fruta) ? b : a);
+      final s = fruitSlots.reduce(
+          (a, b) => get(b, FoodGroup.fruta) < get(a, FoodGroup.fruta) ? b : a);
       if (get(s, FoodGroup.fruta) >= 2) break;
       add(s, FoodGroup.fruta, 1);
       pool -= FoodGroup.fruta.kcal;
@@ -313,17 +313,15 @@ DayPortions dayPortions(NutritionProfile p,
           get(s, proF) * proF.fatG +
           get(s, harF) * harF.fatG);
   bool fits(FoodGroup g) => switch (g) {
-        FoodGroup.proteina => protG() + 3.5 <= 2.2 * ref &&
-            fatG() + 1.5 <= 0.35 * dayKcal / 9,
+        FoodGroup.proteina =>
+          protG() + 3.5 <= 2.2 * ref && fatG() + 1.5 <= 0.35 * dayKcal / 9,
         FoodGroup.grasa => fatG() + 2.5 <= 0.35 * dayKcal / 9,
         _ => true,
       };
   for (final g in [harF, graF, proF]) {
     final where = g == harF ? [if (hasAm) MealSlot.snackAm] : targets(g);
     for (final s in where) {
-      while (pool >= g.kcal * .25 &&
-          cap(s, g) - get(s, g) >= .5 &&
-          fits(g)) {
+      while (pool >= g.kcal * .25 && cap(s, g) - get(s, g) >= .5 && fits(g)) {
         add(s, g, .5);
         pool -= g.kcal / 2;
       }
@@ -336,8 +334,11 @@ DayPortions dayPortions(NutritionProfile p,
   // Tipo de día
   final afternoon = hasPm ? MealSlot.snackPm : MealSlot.dinner;
   switch (day) {
+    case null:
+      break;
     case DayType.rest:
-      final s = get(MealSlot.dinner, harF) >= .5 ? MealSlot.dinner : MealSlot.lunch;
+      final s =
+          get(MealSlot.dinner, harF) >= .5 ? MealSlot.dinner : MealSlot.lunch;
       add(s, harF, -.5);
     case DayType.training:
       add(hasPm ? MealSlot.snackPm : MealSlot.lunch, harF, .5);
@@ -370,8 +371,7 @@ void _distribute(double amount, Map<MealSlot, double> parts, FoodGroup group,
   final floor = {for (final e in exact.entries) e.key: e.value.floor()};
   var left = halves - floor.values.fold(0, (a, b) => a + b);
   final byRemainder = exact.keys.toList()
-    ..sort((a, b) =>
-        (exact[b]! - floor[b]!).compareTo(exact[a]! - floor[a]!));
+    ..sort((a, b) => (exact[b]! - floor[b]!).compareTo(exact[a]! - floor[a]!));
   for (final s in byRemainder) {
     if (left <= 0) break;
     floor[s] = floor[s]! + 1;

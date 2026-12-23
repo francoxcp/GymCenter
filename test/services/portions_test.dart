@@ -54,8 +54,10 @@ void main() {
         final day = dayPortions(prof);
         expect(day.total.kcal + day.shortKcal, closeTo(t.kcal, t.kcal * 0.08),
             reason: '$g kcal');
-        expect(day.total.proteinG,
-            inInclusiveRange(t.proteinG * .88, 2.2 * referenceWeightKg(prof) + 4),
+        expect(
+            day.total.proteinG,
+            inInclusiveRange(
+                t.proteinG * .88, 2.2 * referenceWeightKg(prof) + 4),
             reason: '$g proteína');
       }
     }
@@ -85,21 +87,22 @@ void main() {
     expect(day.meals.keys, slotsFor(4));
   });
 
-  test('5 comidas: la merienda AM es fruta (y harina solo si faltan kcal)',
-      () {
+  test('5 comidas: la merienda AM es fruta (y harina solo si faltan kcal)', () {
     final day = dayPortions(p(meals: 5));
     final am = day.meals[MealSlot.snackAm]!;
     expect(am[FoodGroup.fruta], greaterThanOrEqualTo(1));
     expect(am[FoodGroup.grasa], 0);
-    final small = dayPortions(p(
-        meals: 5, weight: 62, height: 160, sex: 'female')).meals[MealSlot.snackAm]!;
+    final small =
+        dayPortions(p(meals: 5, weight: 62, height: 160, sex: 'female'))
+            .meals[MealSlot.snackAm]!;
     expect(small[FoodGroup.harina], lessThanOrEqualTo(1.5));
     expect(day.meals[MealSlot.breakfast]![FoodGroup.fruta], 0);
   });
 
   test('3 comidas: sin meriendas, todo repartido en las principales', () {
     final day = dayPortions(p(meals: 3));
-    expect(day.meals.keys, [MealSlot.breakfast, MealSlot.lunch, MealSlot.dinner]);
+    expect(
+        day.meals.keys, [MealSlot.breakfast, MealSlot.lunch, MealSlot.dinner]);
   });
 
   test('etiqueta legible de porciones', () {
@@ -115,8 +118,8 @@ void main() {
   });
 
   group('tipo de día', () {
-    final base = p(
-        goal: NutritionGoal.maintain, weight: 62, height: 160, sex: 'female');
+    final base =
+        p(goal: NutritionGoal.maintain, weight: 62, height: 160, sex: 'female');
 
     double total(DayType d, FoodGroup g) => dayPortions(base, day: d).total[g];
 
@@ -188,8 +191,7 @@ void main() {
               expect(m[g], lessThanOrEqualTo(cap[g] + extra(g)),
                   reason: '$why $slot $g');
             }
-            expect(m[FoodGroup.proteina] * 7,
-                lessThanOrEqualTo(0.5 * ref + 7),
+            expect(m[FoodGroup.proteina] * 7, lessThanOrEqualTo(0.5 * ref + 7),
                 reason: '$why $slot proteína por comida');
           });
           // Si falta más de un 8 %, se informa (y con < 5 comidas se sugiere
@@ -208,10 +210,11 @@ void main() {
           expect(day.total.kcal, lessThanOrEqualTo(goal * 1.05), reason: why);
           final fat = day.meals.values.fold(
               0.0,
-              (a, m) => a +
-                  FoodGroup.values.fold(0.0, (b, g) => b + m[g] * g.fatG));
+              (a, m) =>
+                  a + FoodGroup.values.fold(0.0, (b, g) => b + m[g] * g.fatG));
           // ≤ 40 % de las kcal (en déficit con mucha proteína, ≤ 1,1 g/kg)
-          expect(fat, lessThanOrEqualTo(math.max(t.kcal * .40 / 9, 1.1 * ref) + 2),
+          expect(
+              fat, lessThanOrEqualTo(math.max(t.kcal * .40 / 9, 1.1 * ref) + 2),
               reason: '$why grasa');
           expect(day.total.kcal + day.shortKcal, closeTo(goal, goal * .05),
               reason: '$why shortKcal');

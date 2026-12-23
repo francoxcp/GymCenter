@@ -49,12 +49,14 @@ void main() {
       for (final c in o.components) {
         byGroup[c.group] = (byGroup[c.group] ?? 0) + c.share;
       }
-      byGroup.forEach((g, sum) =>
-          expect(sum, closeTo(1, 1e-9), reason: '${o.id} $g'));
+      byGroup.forEach(
+          (g, sum) => expect(sum, closeTo(1, 1e-9), reason: '${o.id} $g'));
     }
   });
 
-  test('platos principales y meriendas traen harina y proteína; merienda AM fruta', () {
+  test(
+      'platos principales y meriendas traen harina y proteína; merienda AM fruta',
+      () {
     for (final o in kMealCatalog) {
       final groups = o.components.map((c) => c.group).toSet();
       for (final s in o.slots) {
@@ -68,15 +70,16 @@ void main() {
     }
   });
 
-  test('variedad: 10–12 por desayuno, almuerzo y cena; ≥8 meriendas; ≥6 frutas', () {
+  test('variedad: 10–12 por desayuno, almuerzo y cena; ≥8 meriendas; ≥6 frutas',
+      () {
     for (final s in [MealSlot.breakfast, MealSlot.lunch, MealSlot.dinner]) {
       expect(optionsFor(s, const {}).length, inInclusiveRange(10, 12),
           reason: s.name);
     }
-    expect(optionsFor(MealSlot.snackPm, const {}).length,
-        greaterThanOrEqualTo(8));
-    expect(optionsFor(MealSlot.snackAm, const {}).length,
-        greaterThanOrEqualTo(6));
+    expect(
+        optionsFor(MealSlot.snackPm, const {}).length, greaterThanOrEqualTo(8));
+    expect(
+        optionsFor(MealSlot.snackAm, const {}).length, greaterThanOrEqualTo(6));
   });
 
   test('excluir todo deja al menos 2 opciones por comida', () {
@@ -89,8 +92,7 @@ void main() {
   test('casado medido: cantidades exactas según las porciones', () {
     final o = kMealCatalog.firstWhere((o) => o.id == 'casado_pollo');
     final s = scaleOption(o, _t(MealSlot.lunch, _lunch));
-    String label(String id) =>
-        s.items.firstWhere((i) => i.food.id == id).label;
+    String label(String id) => s.items.firstWhere((i) => i.food.id == id).label;
     expect(label('arroz'), '⅓ taza de arroz');
     expect(label('frijoles'), '⅓ taza de frijoles');
     expect(label('pollo'), '150 g de pechuga de pollo (cocida)');
@@ -98,7 +100,8 @@ void main() {
     expect(s.items.any((i) => i.food.id == 'aceite'), isTrue);
   });
 
-  test('si el plato no trae grasa, vegetal o fruta, se agregan por defecto', () {
+  test('si el plato no trae grasa, vegetal o fruta, se agregan por defecto',
+      () {
     final o = kMealCatalog.firstWhere((o) => o.id == 'galletas_queso');
     final p = const Portions({
       FoodGroup.harina: 1,
@@ -127,7 +130,9 @@ void main() {
     }
   });
 
-  test('medidas caseras: tercios/cuartos de taza, medias unidades o gramos de 10', () {
+  test(
+      'medidas caseras: tercios/cuartos de taza, medias unidades o gramos de 10',
+      () {
     for (final o in kMealCatalog) {
       for (final slot in o.slots) {
         final s = scaleOption(o, _t(slot, _lunch));
@@ -213,7 +218,8 @@ void main() {
       final prof = auditProfiles()
           .firstWhere((p) => p.weightKg == 78 && p.goal == NutritionGoal.gain);
       final pz = dayPortions(prof).meals[MealSlot.breakfast]!;
-      final o = kMealCatalog.firstWhere((o) => o.id == 'tortiricas_huevo_jamon');
+      final o =
+          kMealCatalog.firstWhere((o) => o.id == 'tortiricas_huevo_jamon');
       final it = scaleOption(o, _t(MealSlot.breakfast, pz))
           .items
           .firstWhere((i) => i.food.id == 'tortirica');
@@ -222,7 +228,8 @@ void main() {
 
     test('lo que pasa del tope se sirve como acompañamiento del mismo grupo',
         () {
-      final o = kMealCatalog.firstWhere((o) => o.id == 'tortiricas_huevo_jamon');
+      final o =
+          kMealCatalog.firstWhere((o) => o.id == 'tortiricas_huevo_jamon');
       const pz = Portions({FoodGroup.harina: 3, FoodGroup.proteina: 3});
       final s = scaleOption(o, _t(MealSlot.breakfast, pz));
       final harinas = s.items.where((i) => i.food.group == FoodGroup.harina);
@@ -239,9 +246,11 @@ void main() {
 
     test('merienda AM con harina usa meriendas, no solo fruta', () {
       const pz = Portions({FoodGroup.harina: 1, FoodGroup.fruta: 1});
-      final opts =
-          optionsFor(MealSlot.snackAm, const {}, target: _t(MealSlot.snackAm, pz));
-      expect(opts.every((o) => o.components.any((c) => c.group == FoodGroup.harina)),
+      final opts = optionsFor(MealSlot.snackAm, const {},
+          target: _t(MealSlot.snackAm, pz));
+      expect(
+          opts.every(
+              (o) => o.components.any((c) => c.group == FoodGroup.harina)),
           isTrue);
       const fruitOnly = Portions({FoodGroup.fruta: 1});
       expect(
@@ -258,7 +267,8 @@ void main() {
         FoodGroup.proteina: 3,
         FoodGroup.grasa: 1,
       });
-      final ids = scaleOption(o, _t(MealSlot.snackPm, pz)).items.map((i) => i.food.id);
+      final ids =
+          scaleOption(o, _t(MealSlot.snackPm, pz)).items.map((i) => i.food.id);
       expect(ids, contains('mani'));
       expect(ids, isNot(contains('aceite')));
     });

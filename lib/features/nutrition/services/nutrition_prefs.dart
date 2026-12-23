@@ -51,7 +51,8 @@ class NutritionPrefs {
     final data = await load(userId);
     if (data == null) return;
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_key(userId), jsonEncode({...data, '_pending': false}));
+    await prefs.setString(
+        _key(userId), jsonEncode({...data, '_pending': false}));
   }
 }
 

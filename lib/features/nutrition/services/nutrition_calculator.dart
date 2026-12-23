@@ -59,7 +59,8 @@ double referenceWeightKg(NutritionProfile p) {
     };
 
 DailyTargets computeTargets(NutritionProfile p) {
-  final sexTerm = switch (p.sex) { 'male' => 5.0, 'female' => -161.0, _ => -78.0 };
+  final sexTerm =
+      switch (p.sex) { 'male' => 5.0, 'female' => -161.0, _ => -78.0 };
   final bmr = 10 * p.weightKg + 6.25 * p.heightCm - 5 * p.age + sexTerm;
 
   final base = switch (p.activity) {
@@ -67,8 +68,7 @@ DailyTargets computeTargets(NutritionProfile p) {
     ActivityLevel.standing => 1.375,
     ActivityLevel.physical => 1.55,
   };
-  final factor =
-      math.min(base + 0.035 * p.trainingDays.clamp(0, 6), 1.9);
+  final factor = math.min(base + 0.035 * p.trainingDays.clamp(0, 6), 1.9);
 
   final goal = p.isMinor && p.goal == NutritionGoal.cut
       ? NutritionGoal.maintain

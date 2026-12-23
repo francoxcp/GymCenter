@@ -1,6 +1,5 @@
 import 'dart:math' as math;
 
-import '../models/nutrition_profile.dart';
 import 'nutrition_calculator.dart';
 
 /// Ajuste del plan según el progreso real: compara cómo cambia el peso
@@ -54,7 +53,8 @@ double? weeklyRatePct(List<({DateTime date, double kg})> points, DateTime now) {
     final prev = byDay[key];
     if (prev == null || p.date.isAfter(prev.date)) byDay[key] = p;
   }
-  final sorted = byDay.values.toList()..sort((a, b) => a.date.compareTo(b.date));
+  final sorted = byDay.values.toList()
+    ..sort((a, b) => a.date.compareTo(b.date));
 
   final kept = <({DateTime date, double kg})>[];
   for (final p in sorted) {

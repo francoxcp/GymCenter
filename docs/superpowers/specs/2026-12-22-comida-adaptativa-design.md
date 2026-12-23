@@ -118,3 +118,17 @@ Widget: chip de tipo de día y aviso de ajuste.
 ## Queda al constructor
 Reparto exacto del exceso entre meriendas, textos finales de chips/avisos (respetando el diseño
 GYMLAB: un acento, sin emojis), y retoques de recetas para cumplir los invariantes.
+
+## Ajustes durante la implementación (calibrados con los 72 perfiles)
+- Tramos de topes: < 2 300 kcal base; 2 300–3 000: +1 harina D/A/C y +½ en meriendas,
+  +1 proteína, grasa 3; ≥ 3 000: +1½ harina D/A/C y +1 en meriendas. Con 3 comidas,
+  cada plato admite +½ harina, +1 proteína y +1 grasa.
+- Lo que no cabe se cubre con fruta (máx. 3; 4 desde 2 300 kcal; máx. 2 por comida),
+  harina en la merienda AM (5 comidas), grasa (hasta 35 % de las kcal) y proteína
+  (hasta 2,2 g/kg de referencia). Lo restante se informa y, con < 5 comidas, se sugiere sumar.
+- Con 5 comidas y < 3 200 kcal el día siempre se completa (≥ 92 %). Con 3 comidas y
+  muchas calorías puede quedar hasta 30 % corto: la pantalla sugiere 5 comidas.
+- Tipo de día sobre el plan base: descanso −½ harina (−40 kcal), entreno +½ (+40),
+  pierna +1 harina +1 proteína (+135); se suma por encima de los topes. Sin horario semanal:
+  plan base sin chip.
+- Merienda AM con harina o proteína usa los platos de merienda; la grasa de una merienda es maní.
